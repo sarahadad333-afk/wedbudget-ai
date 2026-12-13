@@ -1,0 +1,7 @@
+expense_id,category,vendor_id,amount,date,status
+EXP-001,venue,VEN-003,52000,2026-09-14,signed
+EXP-002,photographer,PHO-002,11500,2026-10-02,signed
+EXP-003,bridal_dress,DRS-001,4000,2026-10-20,deposit
+EXP-004,invitations,INV-004,1800,2026-11-05,paid
+EXP-005,makeup,MKP-002,300,2026-11-18,deposit
+EXP-006,groom_suit,SUT-001,1500,2026-11-25,deposit

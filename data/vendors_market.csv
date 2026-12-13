@@ -1,0 +1,114 @@
+vendor_id,name,category,region,price,price_type,review_count,positive_reviews,package_desc
+DJ-001,די ג'יי רון לוי,dj,center,9500,fixed,140,118,"5 שעות, הגברה ותאורה בסיסית"
+DJ-002,די ג'יי מאיה ביטון,dj,center,7200,fixed,210,196,"5 שעות, הגברה, תאורה ומסך"
+DJ-003,די ג'יי נועם קפלן,dj,center,4500,fixed,3,3,"4 שעות, הגברה"
+DJ-004,דיג'יי בזול,dj,center,3900,fixed,120,40,"4 שעות, הגברה"
+DJ-005,די ג'יי עידו שמש,dj,center,7800,fixed,95,88,"6 שעות, הגברה ותאורה"
+DJ-006,די ג'יי שירן אדרי,dj,center,8000,fixed,60,55,"5 שעות, הגברה ותאורה"
+DJ-007,די ג'יי טל חזן,dj,center,6900,fixed,41,33,"5 שעות, הגברה"
+DJ-008,די ג'יי גיא פרץ,dj,haifa,7400,fixed,88,80,"5 שעות, הגברה ותאורה"
+DJ-009,די.ג'יי רון לוי,dj,north,6500,fixed,22,19,"5 שעות, הגברה"
+DJ-010,די ג'יי אור דהן,dj,jerusalem,7600,fixed,130,117,"5 שעות, הגברה ותאורה"
+DJ-011,די ג'יי ליאור כהן,dj,south,6200,fixed,57,50,"5 שעות, הגברה"
+VEN-001,אולמי כרמל,venue,north,38900,fixed,92,77,"אולם וגן, עד 300 אורחים"
+VEN-002,אולמי הדר,venue,haifa,38500,fixed,61,51,"אולם וגן, עד 300 אורחים"
+VEN-003,טרקלין עדן,venue,center,38000,fixed,85,83,"אולם וגן, עד 300 אורחים"
+VEN-004,חוות מור,venue,jerusalem,40100,fixed,8,7,"אולם וגן, עד 300 אורחים"
+VEN-005,אולמי הים,venue,south,43900,fixed,33,28,"אולם וגן, עד 300 אורחים"
+VEN-006,טרקלין שקד,venue,jerusalem,65700,fixed,30,26,"אולם וגן, עד 300 אורחים"
+VEN-007,אחוזת תמר,venue,south,37000,fixed,33,29,"אולם וגן, עד 300 אורחים"
+VEN-008,גני כרמל,venue,center,55700,fixed,58,47,"אולם וגן, עד 300 אורחים"
+CAT-001,שף יסמין,catering,north,170,per_guest,68,54,"מנה ראשונה, עיקרית וקינוח"
+CAT-002,קייטרינג יסמין,catering,haifa,45500,fixed,89,63,חבילה ל-250 אורחים
+CAT-003,שף מור,catering,center,180,per_guest,44,36,"מנה ראשונה, עיקרית וקינוח"
+CAT-004,שף שחר,catering,jerusalem,240,per_guest,80,65,"מנה ראשונה, עיקרית וקינוח"
+CAT-005,שף סהר,catering,south,205,per_guest,43,38,"מנה ראשונה, עיקרית וקינוח"
+CAT-006,שף עדן,catering,haifa,250,per_guest,30,24,"מנה ראשונה, עיקרית וקינוח"
+CAT-007,שף כרמל,catering,jerusalem,58000,fixed,115,91,חבילה ל-250 אורחים
+CAT-008,מטבחי עדן,catering,north,170,per_guest,92,77,"מנה ראשונה, עיקרית וקינוח"
+CAT-009,שף לבנה,catering,north,290,per_guest,45,37,"מנה ראשונה, עיקרית וקינוח"
+PHO-001,צילום צור,photographer,north,7700,fixed,86,76,"צלם ראשי ועוזר, אלבום"
+PHO-002,סטודיו יסמין,photographer,haifa,15600,fixed,43,37,"צלם ראשי ועוזר, אלבום"
+PHO-003,סטודיו צור,photographer,center,16200,fixed,16,11,"צלם ראשי ועוזר, אלבום"
+PHO-004,צילום הדר,photographer,jerusalem,16000,fixed,138,115,"צלם ראשי ועוזר, אלבום"
+PHO-005,צילום פז,photographer,south,15800,fixed,40,31,"צלם ראשי ועוזר, אלבום"
+PHO-006,צילום אורן,photographer,north,12900,fixed,27,26,"צלם ראשי ועוזר, אלבום"
+PHO-007,סטודיו הגליל,photographer,haifa,15400,fixed,20,18,"צלם ראשי ועוזר, אלבום"
+PHO-008,סטודיו שחר,photographer,jerusalem,8700,fixed,180,128,"צלם ראשי ועוזר, אלבום"
+VID-001,וידאו שקד,videographer,north,6200,fixed,37,32,"צלם וידאו, קליפ וסרט מלא"
+VID-002,הפקות הגליל,videographer,haifa,10100,fixed,36,32,"צלם וידאו, קליפ וסרט מלא"
+VID-003,וידאו שחר,videographer,center,8600,fixed,38,31,"צלם וידאו, קליפ וסרט מלא"
+VID-004,וידאו הים,videographer,jerusalem,8500,fixed,134,131,"צלם וידאו, קליפ וסרט מלא"
+VID-005,וידאו גפן,videographer,south,8300,fixed,37,35,"צלם וידאו, קליפ וסרט מלא"
+VID-006,וידאו סהר,videographer,north,5500,fixed,5,4,"צלם וידאו, קליפ וסרט מלא"
+VID-007,הפקות ברקת,videographer,south,6800,fixed,63,50,"צלם וידאו, קליפ וסרט מלא"
+VID-008,וידאו הגליל,videographer,center,9500,fixed,45,43,"צלם וידאו, קליפ וסרט מלא"
+VID-009,וידאו יסמין,videographer,north,8300,fixed,182,178,"צלם וידאו, קליפ וסרט מלא"
+VID-010,וידאו אלון,videographer,south,6100,fixed,73,60,"צלם וידאו, קליפ וסרט מלא"
+VID-011,וידאו כרמל,videographer,center,8200,fixed,62,56,"צלם וידאו, קליפ וסרט מלא"
+DRS-001,בית האופנה אורן,bridal_dress,north,9100,fixed,21,17,תפירה אישית ושתי מדידות
+DRS-002,בית האופנה יסמין,bridal_dress,haifa,8500,fixed,91,89,תפירה אישית ושתי מדידות
+DRS-003,שמלות רימון,bridal_dress,center,5900,fixed,83,62,תפירה אישית ושתי מדידות
+DRS-004,בית האופנה כרמל,bridal_dress,jerusalem,6700,fixed,13,9,תפירה אישית ושתי מדידות
+DRS-005,סטודיו כלות לבנה,bridal_dress,south,10200,fixed,65,53,תפירה אישית ושתי מדידות
+DRS-006,סטודיו כלות הגליל,bridal_dress,jerusalem,6500,fixed,38,31,תפירה אישית ושתי מדידות
+DRS-007,סטודיו כלות ברקת,bridal_dress,north,10400,fixed,12,9,תפירה אישית ושתי מדידות
+DRS-008,בית האופנה הים,bridal_dress,north,12700,fixed,60,49,תפירה אישית ושתי מדידות
+DRS-009,סטודיו כלות תמר,bridal_dress,north,9800,fixed,40,29,תפירה אישית ושתי מדידות
+DRS-010,סטודיו כלות הדר,bridal_dress,north,10800,fixed,63,62,תפירה אישית ושתי מדידות
+SUT-001,סטייל ברקת,groom_suit,north,3500,fixed,29,25,חליפה מחויטת וחולצה
+SUT-002,האחים אורן,groom_suit,haifa,2000,fixed,30,24,חליפה מחויטת וחולצה
+SUT-003,סטייל יסמין,groom_suit,center,2200,fixed,69,66,חליפה מחויטת וחולצה
+SUT-004,חליפות הדר,groom_suit,jerusalem,3300,fixed,41,30,חליפה מחויטת וחולצה
+SUT-005,חליפות יסמין,groom_suit,south,1700,fixed,23,23,חליפה מחויטת וחולצה
+SUT-006,האחים רימון,groom_suit,center,2400,fixed,106,73,חליפה מחויטת וחולצה
+SUT-007,סטייל עדן,groom_suit,north,2300,fixed,89,79,חליפה מחויטת וחולצה
+SUT-008,חליפות כרמל,groom_suit,south,1700,fixed,37,31,חליפה מחויטת וחולצה
+SUT-009,סטייל הדר,groom_suit,south,2400,fixed,31,29,חליפה מחויטת וחולצה
+SUT-010,סטייל לבנה,groom_suit,center,3000,fixed,20,15,חליפה מחויטת וחולצה
+SUT-011,האחים סהר,groom_suit,south,3000,fixed,188,154,חליפה מחויטת וחולצה
+MKP-001,סטודיו יופי לבנה,makeup,north,2100,fixed,121,114,איפור כלה וניסיון
+MKP-002,סטודיו יופי פז,makeup,haifa,2600,fixed,73,66,איפור כלה וניסיון
+MKP-003,איפור הים,makeup,center,2300,fixed,80,52,איפור כלה וניסיון
+MKP-004,איפור יסמין,makeup,jerusalem,3100,fixed,27,25,איפור כלה וניסיון
+MKP-005,סטודיו יופי אלון,makeup,south,3500,fixed,16,14,איפור כלה וניסיון
+MKP-006,איפור סהר,makeup,south,2700,fixed,16,16,איפור כלה וניסיון
+MKP-007,סטודיו יופי יסמין,makeup,north,2100,fixed,164,140,איפור כלה וניסיון
+MKP-008,איפור שקד,makeup,north,2600,fixed,155,148,איפור כלה וניסיון
+HAI-001,תסרוקות שחר,hair,north,2000,fixed,33,28,תסרוקת כלה וניסיון
+HAI-002,תסרוקות רימון,hair,haifa,2100,fixed,23,19,תסרוקת כלה וניסיון
+HAI-003,תסרוקות מור,hair,center,2700,fixed,36,29,תסרוקת כלה וניסיון
+HAI-004,עיצוב שיער הים,hair,jerusalem,2000,fixed,28,27,תסרוקת כלה וניסיון
+HAI-005,תסרוקות תמר,hair,south,2800,fixed,54,49,תסרוקת כלה וניסיון
+HAI-006,תסרוקות סהר,hair,center,2700,fixed,130,110,תסרוקת כלה וניסיון
+HAI-007,עיצוב שיער צור,hair,south,1700,fixed,40,30,תסרוקת כלה וניסיון
+HAI-008,תסרוקות גפן,hair,center,2600,fixed,73,55,תסרוקת כלה וניסיון
+HAI-009,תסרוקות ברקת,hair,north,2700,fixed,24,19,תסרוקת כלה וניסיון
+HAI-010,עיצוב שיער פז,hair,center,1800,fixed,79,67,תסרוקת כלה וניסיון
+HAI-011,עיצוב שיער שחר,hair,center,1400,fixed,99,69,תסרוקת כלה וניסיון
+MAG-001,מגנטים אורן,magnets,north,5400,fixed,25,20,"4 שעות, הדפסות ללא הגבלה"
+MAG-002,מגנטים פז,magnets,haifa,4600,fixed,69,52,"4 שעות, הדפסות ללא הגבלה"
+MAG-003,מגנטים גפן,magnets,center,5400,fixed,20,19,"4 שעות, הדפסות ללא הגבלה"
+MAG-004,מגנטים הים,magnets,jerusalem,4300,fixed,81,67,"4 שעות, הדפסות ללא הגבלה"
+MAG-005,מגנטים תמר,magnets,center,4800,fixed,30,24,"4 שעות, הדפסות ללא הגבלה"
+MAG-006,מגנטים עדן,magnets,center,5000,fixed,132,121,"4 שעות, הדפסות ללא הגבלה"
+MAG-007,פוטו-בוט גפן,magnets,haifa,4700,fixed,107,95,"4 שעות, הדפסות ללא הגבלה"
+MAG-008,פוטו-בוט עדן,magnets,jerusalem,5000,fixed,53,40,"4 שעות, הדפסות ללא הגבלה"
+FLW-001,פרחי כרמל,flowers_design,north,14900,fixed,23,18,"חופה, מרכזי שולחן וזר כלה"
+FLW-002,פרחי צור,flowers_design,haifa,14600,fixed,25,20,"חופה, מרכזי שולחן וזר כלה"
+FLW-003,עיצוב אירועים מור,flowers_design,center,9600,fixed,134,102,"חופה, מרכזי שולחן וזר כלה"
+FLW-004,פרחי הים,flowers_design,jerusalem,9300,fixed,33,27,"חופה, מרכזי שולחן וזר כלה"
+FLW-005,עיצוב אירועים פז,flowers_design,south,14100,fixed,21,17,"חופה, מרכזי שולחן וזר כלה"
+FLW-006,עיצוב אירועים צור,flowers_design,south,12000,fixed,49,39,"חופה, מרכזי שולחן וזר כלה"
+FLW-007,עיצוב אירועים לבנה,flowers_design,jerusalem,9400,fixed,23,21,"חופה, מרכזי שולחן וזר כלה"
+FLW-008,פרחי הדר,flowers_design,haifa,13600,fixed,21,19,"חופה, מרכזי שולחן וזר כלה"
+FLW-009,עיצוב אירועים שקד,flowers_design,south,14500,fixed,28,23,"חופה, מרכזי שולחן וזר כלה"
+INV-001,דפוס הגליל,invitations,north,2600,fixed,56,54,300 הזמנות מודפסות
+INV-002,הזמנות צור,invitations,haifa,1300,fixed,42,38,300 הזמנות מודפסות
+INV-003,דפוס שקד,invitations,center,2400,fixed,38,32,300 הזמנות מודפסות
+INV-004,הזמנות ברקת,invitations,jerusalem,1400,fixed,50,45,300 הזמנות מודפסות
+INV-005,דפוס אלון,invitations,south,2000,fixed,92,78,300 הזמנות מודפסות
+INV-006,דפוס פז,invitations,jerusalem,1600,fixed,55,45,300 הזמנות מודפסות
+INV-007,הזמנות הדר,invitations,north,1600,fixed,20,17,300 הזמנות מודפסות
+INV-008,הזמנות גפן,invitations,south,1200,fixed,37,31,300 הזמנות מודפסות
+INV-009,דפוס הים,invitations,center,2200,fixed,74,67,300 הזמנות מודפסות
