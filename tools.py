@@ -288,9 +288,12 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
             "weights": {"w_price": round(w_price, 3), "w_quality": round(w_quality, 3)},
             "candidates_count": len(candidates),
             "top": [compact(c) for c in candidates[:top_k]],
+            # vendors from other regions are only counted: listing them all would make every request much
+            # longer (the free tiers limit tokens per minute) and they are not relevant to the couple
+            "excluded_other_regions": sum(e["reason_code"] == "region" for e in excluded),
             "excluded": [{"vendor_id": e["vendor_id"], "name": e["name"], "region": e["region"],
                           "total_price": e["total_price"], "reason_code": e["reason_code"], "reason": e["reason"]}
-                         for e in excluded],
+                         for e in excluded if e["reason_code"] != "region"],
         }
         if not candidates:
             result["message"] = "No vendors match these filters."

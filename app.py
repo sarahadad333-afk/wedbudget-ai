@@ -196,10 +196,8 @@ def render_rank_table(res: dict) -> str:
                "style": lambda e: "נפסל: סגנון אחר",
                "kosher": lambda e: "נפסל: רמת כשרות",
                "min_rating": lambda e: "נפסל: דירוג נמוך מהמבוקש"}
-    # the region filter usually excludes most of the market: show only vendors excluded for another reason
-    shown = [e for e in res["excluded"] if e["reason_code"] != "region"]
-    hidden = len(res["excluded"]) - len(shown)
-    for e in shown:
+    hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
+    for e in res["excluded"]:
         reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)
         rows.append(_row("excluded", ["-", e["name"], e["vendor_id"], _he_region(e["region"]),
                                       _ils(e["total_price"]), "", "", "", "", "", "", "", "", reason]))

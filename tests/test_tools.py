@@ -88,7 +88,9 @@ def test_kosher_mehadrin_filter_haifa_catering():
     # planted 9: CAT-006 is the only mehadrin caterer in Haifa
     r = tools.rank_vendors("catering", "haifa", guests=200, kosher="mehadrin")
     assert [t["vendor_id"] for t in r["top"]] == ["CAT-006"]
-    assert all(e["reason_code"] in ("region", "kosher") for e in r["excluded"])
+    assert all(e["reason_code"] == "kosher" for e in r["excluded"])
+    # 4 of the 19 caterers are in Haifa (CAT-002, 006, 012, 017). The other 15 are only counted, not listed (shorter requests to the model)
+    assert r["excluded_other_regions"] == 15 and len(r["excluded"]) == 3
 
 
 def test_regular_kosher_also_accepts_mehadrin():
@@ -108,7 +110,7 @@ def test_capacity_excludes_small_venue_for_many_guests():
 def test_style_filter_keeps_only_that_style():
     r = tools.rank_vendors("photographer", "north", style="boho", top_k=5)
     assert r["top"] and all(t["style"] == "boho" for t in r["top"])
-    assert all(e["reason_code"] in ("region", "style") for e in r["excluded"])
+    assert all(e["reason_code"] == "style" for e in r["excluded"])
 
 
 def test_min_rating_filter():
