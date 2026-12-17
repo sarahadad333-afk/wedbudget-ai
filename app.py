@@ -35,10 +35,16 @@ EXAMPLES = [
 C_PLANNED, C_SPENT, C_CRITICAL = "#257de0", "#f47230", "#dc3c3d"  # over budget is marked by "⚠️ חריגה" text
 
 CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap');
+/* wedding palette: ivory white, blush pink, champagne gold */
+:root { --wb-ivory: #fffdf9; --wb-blush: #f8e1e7; --wb-rose: #b5546f; --wb-rose-dark: #8e3553;
+  --wb-gold: #c9a24b; --wb-gold-soft: #ead9b0; }
+body, gradio-app { background: var(--wb-ivory) !important; }
 .gradio-container { direction: rtl; font-family: 'Rubik', 'Assistant', Arial, sans-serif !important;
-  font-size: 22px; max-width: 1200px !important; margin: 0 auto;
-  background: linear-gradient(180deg, #fff7f8 0%, #ffffff 320px); }
+  font-size: 22px; max-width: 1200px !important; margin: 0 auto; position: relative;
+  background: radial-gradient(circle at 15% 0%, #fdeef2 0%, rgba(253,238,242,0) 45%),
+              radial-gradient(circle at 85% 10%, #fbf3e1 0%, rgba(251,243,225,0) 40%),
+              var(--wb-ivory) !important; }
 .gradio-container .prose, .gradio-container label, .gradio-container textarea,
 .gradio-container input { direction: rtl; text-align: right; }
 .gradio-container .prose { font-size: 22px; line-height: 1.6; }
@@ -47,20 +53,46 @@ CSS = """
 
 :root, .gradio-container { --text-xxs: 14px; --text-xs: 16px; --text-sm: 18px; --text-md: 20px;
   --text-lg: 22px; --text-xl: 26px; --text-xxl: 30px; }
-/* header */
-.wb-hero { text-align: center !important; padding: 28px 16px 18px; margin-bottom: 8px;
-  border-radius: 20px; background: linear-gradient(135deg, #fde2e7 0%, #fff4e0 100%);
-  box-shadow: 0 4px 18px rgba(190, 90, 110, 0.12); }
-.wb-hero h1 { font-size: 52px !important; color: #9d2f4f !important; margin: 0 0 8px !important; }
+/* header: white card with a double gold frame, like a wedding invitation */
+.wb-hero { text-align: center !important; padding: 34px 20px 24px !important; margin-bottom: 10px;
+  border-radius: 24px !important; background: #fff !important; border: 2px solid var(--wb-gold-soft) !important;
+  box-shadow: 0 6px 24px rgba(181, 84, 111, 0.12); }
+.wb-hero > div, .wb-hero .prose { border: none !important; box-shadow: none !important; background: transparent !important; }
+.wb-hero .wb-rings { font-size: 46px !important; letter-spacing: -10px; margin: 0 0 2px !important; }
+.wb-hero h1 { font-family: 'Frank Ruhl Libre', 'Rubik', serif !important; font-size: 56px !important;
+  color: var(--wb-rose-dark) !important; margin: 0 0 6px !important; letter-spacing: 1px; }
+.wb-hero .wb-divider { color: var(--wb-gold) !important; font-size: 22px !important; letter-spacing: 6px;
+  margin: 0 0 10px !important; }
 .wb-hero p { font-size: 24px !important; color: #5b4048 !important; max-width: 760px; margin: 0 auto !important; }
 
+/* falling snowflakes (decoration only, does not block clicks) */
+.wb-snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.wb-snow span { position: absolute; top: -80px; color: #d4849b; opacity: 0.95;
+  text-shadow: 0 0 6px rgba(255,255,255,0.9); user-select: none;
+  animation: wb-fall linear infinite; }
+.wb-snow span:nth-child(3n) { color: #d6b25e; }
+@keyframes wb-fall { 0% { transform: translateY(0) rotate(0deg); }
+  100% { transform: translateY(110vh) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wb-snow { display: none; } }
+.gradio-container > * { position: relative; z-index: 1; }
+
+/* buttons: blush and gold */
+.gradio-container button.primary { background: linear-gradient(135deg, #c96a85 0%, var(--wb-rose) 100%) !important;
+  border: none !important; color: #fff !important; box-shadow: 0 3px 10px rgba(181,84,111,0.25); }
+.gradio-container button.primary:hover { filter: brightness(1.06); }
+.gradio-container button.secondary { background: #fff !important; border: 1px solid var(--wb-gold-soft) !important;
+  color: var(--wb-rose-dark) !important; }
+
 /* chat */
-.wb-chat { border-radius: 18px !important; box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+.wb-chat { border-radius: 22px !important; border: 1px solid #f3dde3 !important; background: #fff !important;
+  box-shadow: 0 4px 16px rgba(181,84,111,0.08); }
 .wb-chat .message, .wb-chat .message * { font-size: 22px !important; line-height: 1.65; }
-.wb-examples button { background: #fff !important; border: 1px solid #f0c7d1 !important; color: #8a2c47 !important;
-  white-space: normal !important; font-size: 19px !important; }
-.wb-examples button:hover { background: #fde2e7 !important; }
-.wb-section-title { font-size: 23px; font-weight: 600; color: #9d2f4f; margin-top: 10px; }
+.wb-examples button { background: #fff !important; border: 1px solid var(--wb-gold-soft) !important;
+  color: var(--wb-rose-dark) !important; white-space: normal !important; font-size: 19px !important;
+  border-radius: 999px !important; padding: 10px 18px !important; }
+.wb-examples button:hover { background: var(--wb-blush) !important; border-color: #e7b9c6 !important; }
+.wb-section-title { font-family: 'Frank Ruhl Libre', 'Rubik', serif; font-size: 25px; font-weight: 700;
+  color: var(--wb-rose-dark); margin-top: 12px; }
 
 .steps pre, .steps code { direction: ltr !important; text-align: left !important; font-size: 17px !important; }
 
@@ -68,14 +100,14 @@ CSS = """
 .wb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 20px; direction: rtl;
   border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.06); background: #fff; }
 .wb-table th, .wb-table td { padding: 10px 12px; border-bottom: 1px solid #f1e4e7; text-align: right; }
-.wb-table th { background: #9d2f4f; color: #fff; font-weight: 600; }
-.wb-table tbody tr:nth-child(even) td { background: #fdf8f9; }
+.wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600; border-bottom: 2px solid var(--wb-gold); }
+.wb-table tbody tr:nth-child(even) td { background: #fffafb; }
 .wb-table tr.excluded td { color: #9a9a9a; background: #f6f6f6 !important; }
 .wb-table tr.quoted td { background: #fff1db !important; }
 .wb-table tr.top1 td { font-weight: 700; background: #e9f7ee !important; }
 .wb-note { font-size: 20px; color: #5b4048; margin: 10px 0; line-height: 1.6; }
-.wb-card { border: none; border-radius: 16px; padding: 18px; direction: rtl; background: #fff;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.07); font-size: 21px; }
+.wb-card { border: 1px solid #f3dde3; border-radius: 18px; padding: 18px; direction: rtl; background: #fff;
+  box-shadow: 0 4px 14px rgba(181,84,111,0.08); font-size: 21px; }
 .wb-card .big { font-size: 32px; font-weight: 700; margin: 8px 0 12px; }
 .approval { border: 3px solid #f2a600 !important; border-radius: 16px !important; padding: 14px !important;
   background: #fffaf0 !important; }
@@ -86,7 +118,16 @@ THEME = gr.themes.Soft(
     primary_hue="rose", secondary_hue="amber", neutral_hue="stone",
     text_size=gr.themes.sizes.text_lg, radius_size=gr.themes.sizes.radius_lg,
     font=[gr.themes.GoogleFont("Rubik"), "Arial", "sans-serif"],
-)
+).set(body_background_fill="#fffdf9", block_background_fill="#ffffff", block_border_color="#f3dde3")
+
+# decorative falling snowflakes: (left %, size px, fall seconds, delay seconds)
+_FLAKES = [(4, 40, 14, 0), (12, 30, 18, 4), (20, 51, 16, 9), (29, 33, 20, 2), (37, 44, 15, 11),
+           (46, 30, 19, 6), (54, 48, 17, 1), (63, 36, 21, 8), (71, 46, 16, 13), (79, 30, 18, 3),
+           (87, 40, 15, 10), (95, 33, 20, 5), (8, 56, 22, 15), (33, 39, 17, 7), (58, 56, 23, 12),
+           (83, 36, 19, 16), (50, 40, 21, 14), (24, 36, 16, 12)]
+SNOW_HTML = "<div class='wb-snow' aria-hidden='true'>" + "".join(
+    f"<span style='left:{x}%;font-size:{s}px;animation-duration:{d}s;animation-delay:-{dl}s'>❄</span>"
+    for x, s, d, dl in _FLAKES) + "</div>"
 
 
 # ------------------------------------------------------------------ rendering helpers
@@ -319,8 +360,11 @@ def build_ui() -> gr.Blocks:
                         "בשכבה החינמית האפליקציה \"נרדמת\" אחרי זמן בלי שימוש, והטעינה הראשונה יכולה "
                         "לקחת עשרות שניות.")
 
-        gr.Markdown("# 💍 WedBudget AI\nקיבלתם הצעת מחיר מספק? הסוכן בודק אותה מול התקציב, מדרג את הספקים "
-                    "החלופיים וממליץ על 3 הטובים ביותר. רישום הוצאה מתבצע רק אחרי שתאשרו.", elem_classes="wb-hero")
+        gr.HTML(SNOW_HTML, padding=False)
+        gr.HTML("<p class='wb-rings'>💍💍</p><h1>WedBudget AI</h1><p class='wb-divider'>✦ ─── ♡ ─── ✦</p>"
+                "<p>קיבלתם הצעת מחיר מספק? הסוכן בודק אותה מול התקציב, מדרג את הספקים "
+                "החלופיים וממליץ על 3 הטובים ביותר. רישום הוצאה מתבצע רק אחרי שתאשרו.</p>",
+                elem_classes="wb-hero")
 
         chatbot = gr.Chatbot(label="שיחה", rtl=True, height=520, layout="bubble", elem_classes="wb-chat",
                              feedback_options=None, reasoning_tags=[("<think>", "</think>")],
