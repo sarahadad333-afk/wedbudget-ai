@@ -16,3 +16,7 @@ flagged/
 .vscode/
 .idea/
 .DS_Store
+
+# generated database (built from data/*.csv by db.py)
+data/*.db
+data/*.tmp

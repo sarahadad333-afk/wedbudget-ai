@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WedBudget AI – סוכן תקציב לחתונה</title>
+<!--
+  דף הנחיתה של הפרויקט (GitHub Pages). דף סטטי בלבד: הסוכן עצמו רץ ב-Hugging Face Spaces.
+  להפעלה: Settings > Pages > Source: Deploy from a branch > Branch: main, Folder: /docs > Save.
+  מה להשלים לפני ההגשה מסומן ב-"TODO".
+-->
+<style>
+  :root { --ink:#1f2328; --muted:#59636e; --accent:#c2185b; --line:#e5e7eb; --bg:#fff; --soft:#fdf2f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:var(--ink); background:var(--bg); line-height:1.6; }
+  header { background:var(--soft); border-bottom:1px solid var(--line); padding:48px 20px 36px; text-align:center; }
+  header h1 { margin:0 0 8px; font-size:2.2rem; }
+  header p { margin:0 auto; max-width:640px; color:var(--muted); font-size:1.1rem; }
+  .buttons { margin-top:22px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  .btn { display:inline-block; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:600;
+         border:1px solid var(--accent); color:var(--accent); }
+  .btn.primary { background:var(--accent); color:#fff; }
+  main { max-width:860px; margin:0 auto; padding:24px 20px 60px; }
+  h2 { margin-top:40px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+  .video { position:relative; padding-top:56.25%; background:#f3f4f6; border-radius:10px; overflow:hidden; }
+  .video iframe, .video .ph { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .video .ph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin-top:10px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:right; vertical-align:top; }
+  th { background:#f9fafb; }
+  code { background:#f3f4f6; padding:1px 5px; border-radius:4px; direction:ltr; unicode-bidi:embed; }
+  ol li, ul li { margin-bottom:6px; }
+  footer { text-align:center; color:var(--muted); font-size:.9rem; padding:24px; border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>💍 WedBudget AI</h1>
+  <p>"קיבלנו הצעת מחיר מספק לחתונה. לסגור איתו, או שיש אפשרות טובה יותר?"<br>
+     סוכן מבוסס מודל שפה שבודק את ההצעה מול התקציב וממליץ על 3 הספקים הטובים ביותר.</p>
+  <div class="buttons">
+    <!-- TODO: הקישור ל-Space אחרי ההעלאה ל-Hugging Face -->
+    <a class="btn primary" href="https://huggingface.co/spaces/TODO/wedbudget-ai">להדגמה חיה</a>
+    <a class="btn" href="https://github.com/sarahadad333-afk/wedbudget-ai">הקוד ב-GitHub</a>
+  </div>
+</header>
+
+<main>
+  <h2>סרטון הדגמה (2 דקות)</h2>
+  <div class="video">
+    <!-- TODO: להחליף את ה-div הזה ב-iframe של הסרטון, למשל:
+         <iframe src="https://www.youtube.com/embed/VIDEO_ID" allowfullscreen></iframe> -->
+    <div class="ph">כאן יופיע סרטון ההדגמה</div>
+  </div>
+
+  <h2>הבעיה</h2>
+  <p>זוג שמתחתן מקבל הרבה הצעות מחיר מספקים (דיג'יי, צלם, אולם ועוד) ויש לו תקציב קבוע לכל קטגוריה.
+     קשה לדעת אם הצעה מסוימת סבירה, כמה היא חורגת מהתקציב, והאם יש ספק טוב יותר באותו אזור.</p>
+
+  <h2>איך זה עובד</h2>
+  <ol>
+    <li>המשתמש כותב בצ'אט, למשל: "קיבלנו הצעה מדי ג'יי רון לוי ב-9,500 ₪ במרכז".</li>
+    <li>הסוכן מפעיל כלים: בודק את יתרת התקציב, מדרג את הספקים באזור ומחשב את ההשפעה של ההצעה.</li>
+    <li>הסוכן עונה בעברית: האם ההצעה בתוך התקציב, איפה הספק מדורג, ו-3 החלופות הטובות.</li>
+    <li>אם בוחרים ספק, הסוכן מבקש לרשום את ההוצאה, אבל הרישום קורה <strong>רק אחרי לחיצה על "אשר"</strong>.</li>
+  </ol>
+
+  <h2>הכלים של הסוכן</h2>
+  <table>
+    <tr><th>כלי</th><th>מה הוא עושה</th><th>הרשאה</th></tr>
+    <tr><td><code>get_budget_status</code></td><td>מתוכנן, הוצא ויתרה לכל קטגוריה</td><td>קריאה בלבד</td></tr>
+    <tr><td><code>rank_vendors</code></td><td>סינון ודירוג ספקים: ציון מחיר + החסם התחתון של רווח וילסון על הביקורות</td><td>קריאה בלבד</td></tr>
+    <tr><td><code>calculate_budget_impact</code></td><td>היתרה והחריגה אם משלמים מחיר מסוים</td><td>קריאה בלבד</td></tr>
+    <tr><td><code>record_expense_decision</code></td><td>רישום הוצאה בבסיס הנתונים</td><td>כתיבה, רק אחרי אישור המשתמש</td></tr>
+  </table>
+  <p>הנתונים (סינתטיים) נמצאים בבסיס נתונים SQLite עם אילוצים. הכלים שקוראים מתחברים במצב קריאה בלבד,
+     כך שבסיס הנתונים עצמו דוחה כל ניסיון כתיבה מהם.</p>
+
+  <h2>השוואת מודלים</h2>
+  <p>הרצנו את אותו סט של 33 שאלות קבועות (רגילות, מקרי קצה, ושאלות שצריך לסרב להן או לבקש אישור) על שני מודלים,
+     כל שאלה בשיחה חדשה. תשובה נחשבת נכונה רק אם כל הערכים הנכונים מופיעים בה ואף ערך שגוי לא מופיע.</p>
+  <table>
+    <tr><th>מודל</th><th>תשובות נכונות</th><th>הצלחה</th><th>רווח וילסון 95%</th></tr>
+    <!-- TODO: להעתיק מ-evaluation/results/summary_*.md אחרי ההרצה -->
+    <tr><td>Gemini Flash</td><td>TODO/33</td><td>TODO</td><td>[TODO, TODO]</td></tr>
+    <tr><td>Qwen (Groq)</td><td>TODO/33</td><td>TODO</td><td>[TODO, TODO]</td></tr>
+  </table>
+
+  <h2>צילומי מסך</h2>
+  <!-- TODO: לשים קבצי תמונה בתיקייה docs/ ולהוסיף: <img src="screenshot.png" alt="..." style="width:100%"> -->
+  <p>יתווספו בקרוב.</p>
+
+  <h2>הצוות</h2>
+  <p>Sarah Hadad, Talia Plotnitzky. פרויקט בקורס מודלי שפה וסוכנים ממוחשבים, אוניברסיטת אריאל.</p>
+</main>
+<footer>WedBudget AI · הנתונים בפרויקט סינתטיים</footer>
+</body>
+</html>

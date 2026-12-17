@@ -63,14 +63,17 @@ def test_write_tool_waits_for_approval(fresh_data):
         _completion(calls=[("record_expense_decision", {"category": "dj", "vendor_id": "DJ-002", "final_price": 7200})]),
         _completion("לחצו אשר כדי לרשום."),
     ])
-    before = (fresh_data / "expenses.csv").read_text(encoding="utf-8")
+    def expense_rows():
+        return tools._select("SELECT * FROM expenses ORDER BY expense_id")
+
+    before = expense_rows()
     res = agent.run_agent("תרשמי את מאיה", [], "Qwen (Groq)", client_factory=_factory(client))
     assert res.pending_action["args"]["vendor_id"] == "DJ-002"
-    assert (fresh_data / "expenses.csv").read_text(encoding="utf-8") == before   # nothing written yet
+    assert expense_rows() == before                                               # nothing written yet
     assert res.steps[0]["result"]["status"] == "pending_user_approval"
 
     _, _, out = agent.apply_decision(res.pending_action, False, res.history)      # reject
-    assert out is None and (fresh_data / "expenses.csv").read_text(encoding="utf-8") == before
+    assert out is None and expense_rows() == before
 
     text, hist, out = agent.apply_decision(res.pending_action, True, res.history)  # approve
     assert out["recorded"] is True and "נרשם" in text

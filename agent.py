@@ -121,8 +121,7 @@ def validate_write(args: dict) -> dict:
     price, err = tools._to_number(args.get("final_price"), "final_price")
     if err:
         return {"error": err}
-    vendor = next((v for v in tools._read_csv("vendors_market.csv")
-                   if v["vendor_id"] == args.get("vendor_id")), None)
+    vendor = tools.get_vendor(args.get("vendor_id"))
     if vendor is None:
         return {"error": f"Unknown vendor_id '{args.get('vendor_id')}'"}
     if vendor["category"] != args["category"]:

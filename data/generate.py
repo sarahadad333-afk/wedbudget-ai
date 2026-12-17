@@ -3,7 +3,8 @@
 
 הרצה:  python data/generate.py
 הסקריפט דטרמיניסטי (seed קבוע), כך שכל הרצה יוצרת בדיוק את אותם קבצים.
-הרצה מחדש גם מאפסת את expenses.csv למצב ההתחלתי (מוחקת החלטות שנרשמו מהאפליקציה).
+הרצה מחדש גם בונה מחדש את data/wedbudget.db מהקבצים (מוחקת החלטות שנרשמו מהאפליקציה).
+קבצי ה-CSV הם נתוני הזרע; האפליקציה עובדת מול בסיס הנתונים (ראו db.py).
 
 קבצים שנוצרים בתיקייה data/:
   budget_plan.csv     - תקציב מתוכנן לכל קטגוריה
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import csv
 import random
+import sys
 from pathlib import Path
 
 SEED = 42
@@ -168,6 +170,9 @@ def main() -> None:
     print(f"budget_plan.csv: {len(budget)} categories, total {total:,} ILS")
     print(f"vendors_market.csv: {len(vendors)} vendors")
     print(f"expenses.csv: {len(expenses)} expenses")
+    sys.path.insert(0, str(DATA_DIR.parent))
+    import db  # noqa: E402
+    print(f"rebuilt {db.build(DATA_DIR, reset=True).name} from the CSV files")
 
 
 if __name__ == "__main__":
