@@ -13,7 +13,7 @@ import tools
 
 def test_database_is_built_from_seed_files(fresh_data):
     assert not (fresh_data / "wedbudget.db").exists()
-    assert len(tools.all_vendors()) == 113          # same as the seed CSV
+    assert len(tools.all_vendors()) == 475          # same as the seed CSV (25 categories x 19 vendors)
     assert (fresh_data / "wedbudget.db").exists()
 
 
@@ -25,14 +25,33 @@ def test_read_connection_cannot_write(fresh_data):
     assert len(tools._select("SELECT * FROM expenses")) == 6
 
 
+def _vendor_row(price=100, region="'center'", reviews="1,1", rating=4.5, style="'modern'", kosher="'not_relevant'",
+                guests="NULL", deposit=20, cancel="'flexible'") -> str:
+    return (f"INSERT INTO vendors VALUES ('DJ-900','x','dj',{region},{price},'fixed',{reviews},'',{rating},3,"
+            f"{style},{kosher},{guests},{deposit},{cancel},'','')")
+
+
+def test_a_good_vendor_row_is_accepted(fresh_data):
+    con = db.connect_write(fresh_data)
+    con.execute(_vendor_row())
+    con.close()
+
+
 @pytest.mark.parametrize("sql", [
     "INSERT INTO expenses VALUES ('EXP-900','dj','DJ-002',-100,'2026-12-01','signed')",      # negative amount
     "INSERT INTO expenses VALUES ('EXP-900','dj','NO-SUCH',100,'2026-12-01','signed')",      # unknown vendor
     "INSERT INTO expenses VALUES ('EXP-900','dj','DJ-002',100,'2026-12-01','maybe')",        # unknown status
     "INSERT INTO expenses VALUES ('EXP-001','dj','DJ-002',100,'2026-12-01','signed')",       # duplicate id
-    "INSERT INTO vendors VALUES ('DJ-900','x','dj','center',0,'fixed',1,1,'')",               # price 0
-    "INSERT INTO vendors VALUES ('DJ-900','x','dj','mars',100,'fixed',1,1,'')",               # unknown region
-    "INSERT INTO vendors VALUES ('DJ-900','x','dj','center',100,'fixed',3,5,'')",             # positive > total
+    _vendor_row(price=0),                                   # price 0
+    _vendor_row(region="'mars'"),                           # unknown region
+    _vendor_row(reviews="3,5"),                             # positive > total
+    _vendor_row(rating=6),                                  # more than 5 stars
+    _vendor_row(rating=0.5),                                # less than 1 star
+    _vendor_row(style="'gothic'"),                          # unknown style
+    _vendor_row(kosher="'maybe'"),                          # unknown kosher level
+    _vendor_row(guests=0),                                  # capacity 0
+    _vendor_row(deposit=120),                               # deposit over 100%
+    _vendor_row(cancel="'never'"),                          # unknown cancellation policy
 ])
 def test_constraints_reject_bad_rows(fresh_data, sql):
     con = db.connect_write(fresh_data)

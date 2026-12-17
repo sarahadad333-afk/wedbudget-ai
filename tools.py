@@ -7,7 +7,7 @@
 הכלים:
   get_budget_status(category=None)
   rank_vendors(category, region=None, max_price=None, guests=None, w_price=0.5, w_quality=0.5,
-               top_k=3, quote_vendor_name=None)
+               top_k=3, quote_vendor_name=None, style=None, kosher=None, min_rating=None)
   calculate_budget_impact(category, price)
   record_expense_decision(category, vendor_id, final_price)   <- כותב. רק אחרי לחיצה על "אשר".
 """
@@ -25,16 +25,30 @@ import db
 DATA_DIR = Path(os.getenv("WEDBUDGET_DATA_DIR", Path(__file__).resolve().parent / "data"))
 
 CATEGORIES = ["venue", "catering", "dj", "photographer", "videographer", "bridal_dress",
-              "groom_suit", "makeup", "hair", "magnets", "flowers_design", "invitations"]
+              "groom_suit", "makeup", "hair", "magnets", "flowers_design", "invitations",
+              # the events around the wedding and more vendor types
+              "engagement", "henna", "rings", "guest_favors", "cake_desserts", "bar", "band",
+              "lighting_decor", "transport", "bridal_suite", "wedding_planner", "rabbi", "bachelorette"]
 REGIONS = ["north", "haifa", "center", "jerusalem", "south"]
 
 CATEGORY_HE = {
     "venue": "אולם", "catering": "קייטרינג", "dj": "דיג'יי", "photographer": "צלם",
     "videographer": "וידאו", "bridal_dress": "שמלת כלה", "groom_suit": "חליפת חתן",
     "makeup": "איפור", "hair": "תסרוקת", "magnets": "מגנטים", "flowers_design": "פרחים ועיצוב",
-    "invitations": "הזמנות",
+    "invitations": "הזמנות", "engagement": "אירוסין", "henna": "חינה", "rings": "טבעות",
+    "guest_favors": "מתנות לאורחים", "cake_desserts": "עוגה וקינוחים", "bar": "בר אלכוהול",
+    "band": "להקה ונגנים", "lighting_decor": "עיצוב ותאורה", "transport": "הסעות",
+    "bridal_suite": "סוויטת כלולות", "wedding_planner": "מפיקת אירועים", "rabbi": "רב / עורך טקס",
+    "bachelorette": "מסיבת רווקות",
 }
 REGION_HE = {"north": "צפון", "haifa": "חיפה", "center": "מרכז", "jerusalem": "ירושלים", "south": "דרום"}
+STYLES = ["classic", "modern", "boho", "rustic", "luxury", "minimalist", "mediterranean"]
+STYLE_HE = {"classic": "קלאסי", "modern": "מודרני", "boho": "בוהו", "rustic": "כפרי", "luxury": "יוקרתי",
+            "minimalist": "מינימליסטי", "mediterranean": "ים תיכוני"}
+KOSHER_LEVELS = ["regular", "mehadrin"]           # a filter: "regular" also accepts mehadrin
+KOSHER_HE = {"none": "לא כשר", "regular": "כשר (רבנות)", "mehadrin": "כשר למהדרין", "not_relevant": "לא רלוונטי"}
+CANCELLATION_HE = {"flexible": "גמישה (החזר מלא עד חודש לפני)", "moderate": "בינונית (החזר חלקי)",
+                   "strict": "קשוחה (המקדמה לא חוזרת)"}
 
 LOW_CONFIDENCE_REVIEWS = 10
 WILSON_Z = 1.96  # 95%
@@ -102,6 +116,40 @@ def _normalize_name(s: str) -> str:
     return "".join(ch for ch in s if ch.isalnum()).lower()
 
 
+# the vendor page: details the agent can tell the couple about a vendor (all from the database)
+PROFILE_KEYS = ["avg_rating", "years_experience", "style", "kosher", "max_guests", "deposit_pct",
+                "cancellation", "includes", "highlight"]
+
+
+def _profile(v: dict) -> dict:
+    return {
+        "avg_rating": float(v["avg_rating"]), "years_experience": int(v["years_experience"]),
+        "style": v["style"], "kosher": v["kosher"],
+        "max_guests": int(v["max_guests"]) if v.get("max_guests") is not None else None,
+        "deposit_pct": int(v["deposit_pct"]), "cancellation": v["cancellation"],
+        "includes": v["includes"], "highlight": v["highlight"],
+    }
+
+
+def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating, guests) -> tuple[str, str] | None:
+    """The first filter this vendor fails, as (reason_code, reason), or None if it is a candidate."""
+    if region and v["region"] != region:
+        return "region", f"region is {v['region']}, not {region}"
+    if max_price is not None and item["total_price"] > max_price:
+        return "max_price", f"total price {item['total_price']} > max_price {round(max_price)}"
+    if guests is not None and item["max_guests"] is not None and guests > item["max_guests"]:
+        return "capacity", f"hosts up to {item['max_guests']} guests, fewer than {guests}"
+    if style and v["style"] != style:
+        return "style", f"style is {v['style']}, not {style}"
+    if kosher == "mehadrin" and v["kosher"] != "mehadrin":
+        return "kosher", f"kosher level is {v['kosher']}, not mehadrin"
+    if kosher == "regular" and v["kosher"] not in ("regular", "mehadrin"):
+        return "kosher", f"kosher level is {v['kosher']}"
+    if min_rating is not None and item["avg_rating"] < min_rating:
+        return "min_rating", f"rating {item['avg_rating']} < {min_rating}"
+    return None
+
+
 # ---------------------------------------------------------------- tool 1
 
 def get_budget_status(category: str | None = None) -> dict:
@@ -145,9 +193,11 @@ def get_budget_status(category: str | None = None) -> dict:
 
 def rank_vendors(category: str, region: str | None = None, max_price: float | None = None,
                  guests: int | None = None, w_price: float = 0.5, w_quality: float = 0.5,
-                 top_k: int = 3, quote_vendor_name: str | None = None) -> dict:
+                 top_k: int = 3, quote_vendor_name: str | None = None, style: str | None = None,
+                 kosher: str | None = None, min_rating: float | None = None) -> dict:
     """
-    Filter vendors, then score them:
+    Filter vendors (region, max total price, style, kosher level, minimum star rating, capacity for the
+    number of guests), then score them:
       price_score   = cheapest candidate total price / vendor total price   (cheapest = 1)
       quality_score = Wilson 95% lower bound of positive_reviews / review_count
       total_score   = w_price * price_score + w_quality * quality_score
@@ -168,6 +218,16 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
             if err:
                 return {"error": err}
             guests = int(g)
+        if style is not None and style not in STYLES:
+            return {"error": f"Unknown style '{style}'. Valid values: {', '.join(STYLES)}"}
+        if kosher is not None and kosher not in KOSHER_LEVELS:
+            return {"error": f"Unknown kosher level '{kosher}'. Valid values: {', '.join(KOSHER_LEVELS)}"}
+        if min_rating is not None:
+            min_rating, err = _to_number(min_rating, "min_rating")
+            if err:
+                return {"error": err}
+            if min_rating > 5:
+                return {"error": "'min_rating' is a star rating between 1 and 5"}
         try:
             w_price, w_quality = float(w_price), float(w_quality)
             top_k = int(top_k)
@@ -192,13 +252,11 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 "vendor_id": v["vendor_id"], "name": v["name"], "region": v["region"],
                 "price": round(price), "price_type": v["price_type"], "total_price": round(total_price),
                 "review_count": int(v["review_count"]), "positive_reviews": int(v["positive_reviews"]),
-                "package_desc": v["package_desc"],
+                "package_desc": v["package_desc"], **_profile(v),
             }
-            if region and v["region"] != region:
-                excluded.append({**item, "reason_code": "region", "reason": f"region is {v['region']}, not {region}"})
-            elif max_price is not None and total_price > max_price:
-                excluded.append({**item, "reason_code": "max_price",
-                                 "reason": f"total price {round(total_price)} > max_price {round(max_price)}"})
+            reason = _exclusion(v, item, region, max_price, style, kosher, min_rating, guests)
+            if reason:
+                excluded.append({**item, "reason_code": reason[0], "reason": reason[1]})
             else:
                 candidates.append(item)
 
@@ -220,12 +278,13 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
         def compact(c: dict) -> dict:
             keys = ["rank", "vendor_id", "name", "region", "price", "price_type", "total_price",
                     "review_count", "positive_rate", "price_score", "quality_score", "total_score",
-                    "low_confidence", "package_desc"]
+                    "low_confidence", "package_desc", *PROFILE_KEYS]
             return {k: c[k] for k in keys if k in c}
 
         result: dict = {
             "category": category,
-            "filters": {"region": region, "max_price": max_price, "guests": guests},
+            "filters": {"region": region, "max_price": max_price, "guests": guests, "style": style,
+                        "kosher": kosher, "min_rating": min_rating},
             "weights": {"w_price": round(w_price, 3), "w_quality": round(w_quality, 3)},
             "candidates_count": len(candidates),
             "top": [compact(c) for c in candidates[:top_k]],
@@ -244,8 +303,10 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                     matches.append({**compact(c), "status": "candidate"})
             for e in excluded:
                 if q and q in _normalize_name(e["name"]):
-                    matches.append({"vendor_id": e["vendor_id"], "name": e["name"], "region": e["region"],
-                                    "total_price": e["total_price"], "status": "excluded", "reason": e["reason"]})
+                    matches.append({**{k: e[k] for k in ("vendor_id", "name", "region", "price", "price_type",
+                                                          "total_price", "review_count", "package_desc",
+                                                          *PROFILE_KEYS)},
+                                    "status": "excluded", "reason": e["reason"]})
             result["quote_vendor_matches"] = matches
             if not matches:
                 result["quote_vendor_note"] = f"No vendor named like '{quote_vendor_name}' in this category."
@@ -355,17 +416,27 @@ TOOL_SCHEMAS = [
     }},
     {"type": "function", "function": {
         "name": "rank_vendors",
-        "description": "Filter vendors in a category (region, max total price) and rank them with a fixed score: "
-                       "price score + Wilson lower bound of positive reviews. Returns the top vendors, excluded "
-                       "vendors with reasons, and low_confidence flags. Use quote_vendor_name to locate a vendor "
-                       "the user got a quote from.",
+        "description": "Filter vendors in a category (region, max total price, style, kosher level, minimum star "
+                       "rating, capacity for the guests) and rank them with a fixed score: price score + Wilson lower "
+                       "bound of positive reviews. Returns the top vendors with their full vendor page (star rating, "
+                       "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
+                       "what couples say), excluded vendors with reasons, and low_confidence flags. Use "
+                       "quote_vendor_name to locate a specific vendor.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
             "region": {"type": "string", "enum": REGIONS, "description": "Region filter."},
             "max_price": {"type": "number", "description": "Maximum total price in ILS."},
             "guests": {"type": "integer", "description": "Number of guests. Required for catering (per-guest prices)."},
             "top_k": {"type": "integer", "description": "How many top vendors to return (default 3, max 5)."},
-            "quote_vendor_name": {"type": "string", "description": "Name (or part of it) of the vendor the user got a quote from."},
+            "quote_vendor_name": {"type": "string", "description": "Name (or part of it) of a specific vendor: the one "
+                                  "the user got a quote from, or the one they want to know everything about. "
+                                  "The match comes back with the full vendor page."},
+            "style": {"type": "string", "enum": STYLES, "description": "Style the couple wants: classic=קלאסי, "
+                      "modern=מודרני, boho=בוהו, rustic=כפרי, luxury=יוקרתי, minimalist=מינימליסטי, "
+                      "mediterranean=ים תיכוני."},
+            "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
+                       "mehadrin=כשר למהדרין. Only for food, venues and events."},
+            "min_rating": {"type": "number", "description": "Minimum average star rating (1-5)."},
         }, "required": ["category"]},
     }},
     {"type": "function", "function": {
