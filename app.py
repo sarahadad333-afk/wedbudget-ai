@@ -41,34 +41,34 @@ CSS = """
   --wb-gold: #c9a24b; --wb-gold-soft: #ead9b0; }
 body, gradio-app { background: var(--wb-ivory) !important; }
 .gradio-container { direction: rtl; font-family: 'Rubik', 'Assistant', Arial, sans-serif !important;
-  font-size: 22px; max-width: 1200px !important; margin: 0 auto; position: relative;
+  font-size: 15px; max-width: 804px !important; margin: 0 auto; position: relative;
   background: radial-gradient(circle at 15% 0%, #fdeef2 0%, rgba(253,238,242,0) 45%),
               radial-gradient(circle at 85% 10%, #fbf3e1 0%, rgba(251,243,225,0) 40%),
               var(--wb-ivory) !important; }
 .gradio-container .prose, .gradio-container label, .gradio-container textarea,
 .gradio-container input { direction: rtl; text-align: right; }
-.gradio-container .prose { font-size: 22px; line-height: 1.6; }
-.gradio-container textarea, .gradio-container input { font-size: 22px !important; }
-.gradio-container button { font-size: 21px !important; border-radius: 12px !important; }
+.gradio-container .prose { font-size: 15px; line-height: 1.6; }
+.gradio-container textarea, .gradio-container input { font-size: 15px !important; }
+.gradio-container button { font-size: 14px !important; border-radius: 8px !important; }
 
-:root, .gradio-container { --text-xxs: 14px; --text-xs: 16px; --text-sm: 18px; --text-md: 20px;
-  --text-lg: 22px; --text-xl: 26px; --text-xxl: 30px; }
+:root, .gradio-container { --text-xxs: 9px; --text-xs: 11px; --text-sm: 12px; --text-md: 13px;
+  --text-lg: 15px; --text-xl: 17px; --text-xxl: 20px; }
 /* header: white card with a double gold frame, like a wedding invitation */
-.wb-hero { text-align: center !important; padding: 34px 20px 24px !important; margin-bottom: 10px;
-  border-radius: 24px !important; background: #fff !important; border: 2px solid var(--wb-gold-soft) !important;
-  box-shadow: 0 6px 24px rgba(181, 84, 111, 0.12); }
+.wb-hero { text-align: center !important; padding: 23px 13px 16px !important; margin-bottom: 7px;
+  border-radius: 16px !important; background: #fff !important; border: 2px solid var(--wb-gold-soft) !important;
+  box-shadow: 0 4px 16px rgba(181, 84, 111, 0.12); }
 .wb-hero > div, .wb-hero .prose { border: none !important; box-shadow: none !important; background: transparent !important; }
-.wb-hero .wb-rings { font-size: 46px !important; letter-spacing: -10px; margin: 0 0 2px !important; }
-.wb-hero h1 { font-family: 'Frank Ruhl Libre', 'Rubik', serif !important; font-size: 56px !important;
-  color: var(--wb-rose-dark) !important; margin: 0 0 6px !important; letter-spacing: 1px; }
-.wb-hero .wb-divider { color: var(--wb-gold) !important; font-size: 22px !important; letter-spacing: 6px;
-  margin: 0 0 10px !important; }
-.wb-hero p { font-size: 24px !important; color: #5b4048 !important; max-width: 760px; margin: 0 auto !important; }
+.wb-hero .wb-rings { font-size: 31px !important; letter-spacing: -7px; margin: 0 0 2px !important; }
+.wb-hero h1 { font-family: 'Frank Ruhl Libre', 'Rubik', serif !important; font-size: 38px !important;
+  color: var(--wb-rose-dark) !important; margin: 0 0 4px !important; letter-spacing: 1px; }
+.wb-hero .wb-divider { color: var(--wb-gold) !important; font-size: 15px !important; letter-spacing: 4px;
+  margin: 0 0 7px !important; }
+.wb-hero p { font-size: 16px !important; color: #5b4048 !important; max-width: 509px; margin: 0 auto !important; }
 
 /* falling snowflakes (decoration only, does not block clicks) */
 .wb-snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-.wb-snow span { position: absolute; top: -80px; color: #d4849b; opacity: 0.95;
-  text-shadow: 0 0 6px rgba(255,255,255,0.9); user-select: none;
+.wb-snow span { position: absolute; top: -54px; color: #d4849b; opacity: 0.95;
+  text-shadow: 0 0 4px rgba(255,255,255,0.9); user-select: none;
   animation: wb-fall linear infinite; }
 .wb-snow span:nth-child(3n) { color: #d6b25e; }
 @keyframes wb-fall { 0% { transform: translateY(0) rotate(0deg); }
@@ -78,53 +78,54 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 
 /* buttons: blush and gold */
 .gradio-container button.primary { background: linear-gradient(135deg, #c96a85 0%, var(--wb-rose) 100%) !important;
-  border: none !important; color: #fff !important; box-shadow: 0 3px 10px rgba(181,84,111,0.25); }
+  border: none !important; color: #fff !important; box-shadow: 0 3px 7px rgba(181,84,111,0.25); }
 .gradio-container button.primary:hover { filter: brightness(1.06); }
 .gradio-container button.secondary { background: #fff !important; border: 1px solid var(--wb-gold-soft) !important;
   color: var(--wb-rose-dark) !important; }
 
 /* chat */
-.wb-chat { border-radius: 22px !important; border: 1px solid #f3dde3 !important; background: #fff !important;
-  box-shadow: 0 4px 16px rgba(181,84,111,0.08); }
-.wb-chat .message, .wb-chat .message * { font-size: 22px !important; line-height: 1.65; }
+.wb-chat { border-radius: 15px !important; border: 1px solid #f3dde3 !important; background: #fff !important;
+  box-shadow: 0 4px 11px rgba(181,84,111,0.08); }
+.wb-chat .message, .wb-chat .message * { font-size: 15px !important; line-height: 1.65; }
 .wb-examples button { background: #fff !important; border: 1px solid var(--wb-gold-soft) !important;
-  color: var(--wb-rose-dark) !important; white-space: normal !important; font-size: 19px !important;
-  border-radius: 999px !important; padding: 10px 18px !important; }
+  color: var(--wb-rose-dark) !important; white-space: normal !important; font-size: 13px !important;
+  border-radius: 669px !important; padding: 7px 12px !important; }
 .wb-examples button:hover { background: var(--wb-blush) !important; border-color: #e7b9c6 !important; }
-.wb-section-title { font-family: 'Frank Ruhl Libre', 'Rubik', serif; font-size: 25px; font-weight: 700;
-  color: var(--wb-rose-dark); margin-top: 12px; }
+.wb-section-title { font-family: 'Frank Ruhl Libre', 'Rubik', serif; font-size: 17px; font-weight: 700;
+  color: var(--wb-rose-dark); margin-top: 8px; }
 
-.steps pre, .steps code { direction: ltr !important; text-align: left !important; font-size: 17px !important; }
+.steps pre, .steps code { direction: ltr !important; text-align: left !important; font-size: 11px !important; }
 
 /* tables and cards */
-.wb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 20px; direction: rtl;
-  border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.06); background: #fff; }
-.wb-table th, .wb-table td { padding: 10px 12px; border-bottom: 1px solid #f1e4e7; text-align: right; }
+.wb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; direction: rtl;
+  border-radius: 9px; overflow: hidden; box-shadow: 0 2px 7px rgba(0,0,0,0.06); background: #fff; }
+.wb-table th, .wb-table td { padding: 7px 8px; border-bottom: 1px solid #f1e4e7; text-align: right; }
 .wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600; border-bottom: 2px solid var(--wb-gold); }
 .wb-table tbody tr:nth-child(even) td { background: #fffafb; }
 .wb-table tr.excluded td { color: #9a9a9a; background: #f6f6f6 !important; }
 .wb-table tr.quoted td { background: #fff1db !important; }
 .wb-table tr.top1 td { font-weight: 700; background: #e9f7ee !important; }
-.wb-note { font-size: 20px; color: #5b4048; margin: 10px 0; line-height: 1.6; }
-.wb-card { border: 1px solid #f3dde3; border-radius: 18px; padding: 18px; direction: rtl; background: #fff;
-  box-shadow: 0 4px 14px rgba(181,84,111,0.08); font-size: 21px; }
-.wb-card .big { font-size: 32px; font-weight: 700; margin: 8px 0 12px; }
-.approval { border: 3px solid #f2a600 !important; border-radius: 16px !important; padding: 14px !important;
+.wb-note { font-size: 13px; color: #5b4048; margin: 7px 0; line-height: 1.6; }
+.wb-card { border: 1px solid #f3dde3; border-radius: 12px; padding: 12px; direction: rtl; background: #fff;
+  box-shadow: 0 4px 9px rgba(181,84,111,0.08); font-size: 14px; }
+.wb-card .big { font-size: 21px; font-weight: 700; margin: 5px 0 8px; }
+.approval { border: 3px solid #f2a600 !important; border-radius: 11px !important; padding: 9px !important;
   background: #fffaf0 !important; }
-.approval .prose { font-size: 23px; }
+.approval .prose { font-size: 15px; }
 """
 
 THEME = gr.themes.Soft(
     primary_hue="rose", secondary_hue="amber", neutral_hue="stone",
-    text_size=gr.themes.sizes.text_lg, radius_size=gr.themes.sizes.radius_lg,
+    text_size=gr.themes.sizes.text_md, radius_size=gr.themes.sizes.radius_lg,
+    spacing_size=gr.themes.sizes.spacing_sm,
     font=[gr.themes.GoogleFont("Rubik"), "Arial", "sans-serif"],
 ).set(body_background_fill="#fffdf9", block_background_fill="#ffffff", block_border_color="#f3dde3")
 
 # decorative falling snowflakes: (left %, size px, fall seconds, delay seconds)
-_FLAKES = [(4, 40, 14, 0), (12, 30, 18, 4), (20, 51, 16, 9), (29, 33, 20, 2), (37, 44, 15, 11),
-           (46, 30, 19, 6), (54, 48, 17, 1), (63, 36, 21, 8), (71, 46, 16, 13), (79, 30, 18, 3),
-           (87, 40, 15, 10), (95, 33, 20, 5), (8, 56, 22, 15), (33, 39, 17, 7), (58, 56, 23, 12),
-           (83, 36, 19, 16), (50, 40, 21, 14), (24, 36, 16, 12)]
+_FLAKES = [(4, 27, 14, 0), (12, 20, 18, 4), (20, 34, 16, 9), (29, 22, 20, 2), (37, 29, 15, 11),
+           (46, 20, 19, 6), (54, 32, 17, 1), (63, 24, 21, 8), (71, 31, 16, 13), (79, 20, 18, 3),
+           (87, 27, 15, 10), (95, 22, 20, 5), (8, 38, 22, 15), (33, 26, 17, 7), (58, 38, 23, 12),
+           (83, 24, 19, 16), (50, 27, 21, 14), (24, 24, 16, 12)]
 SNOW_HTML = "<div class='wb-snow' aria-hidden='true'>" + "".join(
     f"<span style='left:{x}%;font-size:{s}px;animation-duration:{d}s;animation-delay:-{dl}s'>❄</span>"
     for x, s, d, dl in _FLAKES) + "</div>"
@@ -348,7 +349,7 @@ def build_ui() -> gr.Blocks:
         pending = gr.State(None)     # write action waiting for approval
         last_rank = gr.State(None)   # filters of the last ranking (for the weights slider)
 
-        with gr.Sidebar(position="right", label="הגדרות", width=380):
+        with gr.Sidebar(position="right", label="הגדרות", width=255):
             gr.Markdown("### ⚙️ הגדרות")
             model_dd = gr.Dropdown(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל",
                                    info="החלפת מודל היא שינוי בהגדרה בלבד (config.py)")
@@ -366,7 +367,7 @@ def build_ui() -> gr.Blocks:
                 "החלופיים וממליץ על 3 הטובים ביותר. רישום הוצאה מתבצע רק אחרי שתאשרו.</p>",
                 elem_classes="wb-hero")
 
-        chatbot = gr.Chatbot(label="שיחה", rtl=True, height=520, layout="bubble", elem_classes="wb-chat",
+        chatbot = gr.Chatbot(label="שיחה", rtl=True, height=350, layout="bubble", elem_classes="wb-chat",
                              feedback_options=None, reasoning_tags=[("<think>", "</think>")],
                              placeholder="שאלו על הצעת מחיר, על ספקים או על התקציב. אפשר להתחיל מכפתור למטה.")
         with gr.Row():
