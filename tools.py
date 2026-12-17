@@ -13,12 +13,14 @@
 """
 from __future__ import annotations
 
-import csv
 import math
 import os
+import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+import db
 
 DATA_DIR = Path(os.getenv("WEDBUDGET_DATA_DIR", Path(__file__).resolve().parent / "data"))
 
@@ -41,9 +43,18 @@ SIGNED_STATUSES = {"signed", "approved_by_user"}
 
 # ---------------------------------------------------------------- helpers
 
-def _read_csv(name: str) -> list[dict]:
-    with (DATA_DIR / name).open(encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+def _select(sql: str, params: tuple = ()) -> list[dict]:
+    """Read query on a READ-ONLY connection (the read tools can never change the data)."""
+    return db.select(DATA_DIR, sql, params)
+
+
+def all_vendors() -> list[dict]:
+    return _select("SELECT * FROM vendors ORDER BY rowid")
+
+
+def get_vendor(vendor_id: Any) -> dict | None:
+    rows = _select("SELECT * FROM vendors WHERE vendor_id = ?", (str(vendor_id),))
+    return rows[0] if rows else None
 
 
 def _check_category(category: Any) -> str | None:
@@ -75,16 +86,16 @@ def wilson_interval(successes: int, n: int, z: float = WILSON_Z) -> tuple[float,
 
 def _spent_by_category() -> dict[str, float]:
     spent = {c: 0.0 for c in CATEGORIES}
-    for row in _read_csv("expenses.csv"):
-        spent[row["category"]] = spent.get(row["category"], 0.0) + float(row["amount"])
+    for row in _select("SELECT category, SUM(amount) AS total FROM expenses GROUP BY category"):
+        spent[row["category"]] = float(row["total"])
     return spent
 
 
 def _signed_vendor(category: str) -> str | None:
-    for row in _read_csv("expenses.csv"):
-        if row["category"] == category and row["status"] in SIGNED_STATUSES:
-            return row["vendor_id"]
-    return None
+    marks = ", ".join("?" for _ in SIGNED_STATUSES)
+    rows = _select(f"SELECT vendor_id FROM expenses WHERE category = ? AND status IN ({marks}) ORDER BY rowid LIMIT 1",
+                   (category, *sorted(SIGNED_STATUSES)))
+    return rows[0]["vendor_id"] if rows else None
 
 
 def _normalize_name(s: str) -> str:
@@ -100,7 +111,8 @@ def get_budget_status(category: str | None = None) -> dict:
             err = _check_category(category)
             if err:
                 return {"error": err}
-        plan = {r["category"]: float(r["planned_amount"]) for r in _read_csv("budget_plan.csv")}
+        plan = {r["category"]: float(r["planned_amount"])
+                for r in _select("SELECT category, planned_amount FROM budget_plan")}
         spent = _spent_by_category()
         cats = [category] if category else CATEGORIES
         rows = []
@@ -167,7 +179,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
         w_price, w_quality = w_price / s, w_quality / s  # weights always sum to 1
         top_k = max(1, min(top_k, 5))
 
-        vendors = [v for v in _read_csv("vendors_market.csv") if v["category"] == category]
+        vendors = _select("SELECT * FROM vendors WHERE category = ? ORDER BY rowid", (category,))
         if any(v["price_type"] == "per_guest" for v in vendors) and guests is None:
             return {"error": "missing_guests: some vendors in this category price per guest. "
                              "Ask the user for the number of guests and call again with 'guests'."}
@@ -287,7 +299,7 @@ def calculate_budget_impact(category: str, price: float) -> dict:
 
 def record_expense_decision(category: str, vendor_id: str, final_price: float) -> dict:
     """
-    Append an approved expense to expenses.csv.
+    Insert an approved expense into the expenses table (wedbudget.db).
     The agent NEVER calls this directly: the app runs it only after the user clicks "אשר".
     """
     try:
@@ -297,18 +309,24 @@ def record_expense_decision(category: str, vendor_id: str, final_price: float) -
         final_price, err = _to_number(final_price, "final_price")
         if err:
             return {"error": err}
-        vendor = next((v for v in _read_csv("vendors_market.csv") if v["vendor_id"] == vendor_id), None)
+        vendor = get_vendor(vendor_id)
         if vendor is None:
             return {"error": f"Unknown vendor_id '{vendor_id}'"}
         if vendor["category"] != category:
             return {"error": f"Vendor {vendor_id} is in category '{vendor['category']}', not '{category}'"}
-        path = DATA_DIR / "expenses.csv"
-        rows = _read_csv("expenses.csv")
-        next_id = f"EXP-{len(rows) + 1:03d}"
-        row = {"expense_id": next_id, "category": category, "vendor_id": vendor_id,
-               "amount": round(final_price), "date": date.today().isoformat(), "status": "approved_by_user"}
-        with path.open("a", newline="", encoding="utf-8") as f:
-            csv.DictWriter(f, fieldnames=list(row.keys())).writerow(row)
+        # the ONLY write in the project: a separate read-write connection, used after the user clicked "אשר"
+        con = db.connect_write(DATA_DIR)
+        try:
+            n = con.execute("SELECT COUNT(*) FROM expenses").fetchone()[0]
+            row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": vendor_id,
+                   "amount": round(final_price), "date": date.today().isoformat(), "status": "approved_by_user"}
+            con.execute("INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) "
+                        "VALUES (:expense_id, :category, :vendor_id, :amount, :date, :status)", row)
+            con.commit()
+        except sqlite3.IntegrityError as e:   # the database rejected the row (constraint)
+            return {"error": f"The database rejected this expense: {e}"}
+        finally:
+            con.close()
         return {"recorded": True, "expense": row, "vendor_name": vendor["name"]}
     except Exception as e:
         return {"error": f"record_expense_decision failed: {e}"}
@@ -361,7 +379,7 @@ TOOL_SCHEMAS = [
     }},
     {"type": "function", "function": {
         "name": "record_expense_decision",
-        "description": "Record a decision to sign with a vendor in the expenses file. This is a WRITE action: "
+        "description": "Record a decision to sign with a vendor in the expenses table. This is a WRITE action: "
                        "it only runs after the user clicks the Approve button in the app. Call it only when the user "
                        "explicitly chose a specific vendor and price.",
         "parameters": {"type": "object", "properties": {

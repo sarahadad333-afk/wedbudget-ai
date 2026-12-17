@@ -8,9 +8,11 @@
 - `app.py` - ממשק Gradio בלבד (תצוגה, כפתורים, טבלאות, גרף). בלי לוגיקה עסקית.
 - `agent.py` - לולאת הסוכן, טיפול בשגיאות API, ואישור פעולת כתיבה.
 - `tools.py` - 4 הכלים + סכמות JSON. כל חישוב נעשה כאן.
+- `db.py` - בסיס הנתונים (SQLite): הסכמה עם האילוצים, `connect_readonly`, `connect_write`.
 - `config.py` - הגדרות המודלים (ספק, שם מודל, base_url, שם משתנה המפתח).
 - `prompts.py` - ה-system prompt. אותו prompt לכל המודלים.
-- `data/generate.py` - יוצר את קבצי ה-CSV עם seed קבוע ומקרים מכוונים.
+- `data/generate.py` - יוצר את קבצי ה-CSV (נתוני הזרע) עם seed קבוע ומקרים מכוונים, ובונה מחדש את `data/wedbudget.db`.
+- `docs/index.html` - דף הנחיתה ל-GitHub Pages (סטטי).
 - `tests/` - בדיקות pytest שרצות בלי מפתח API (מודל מזויף).
 
 ## כללים (חובה)
@@ -24,6 +26,19 @@
 8. **הממשק כולו בעברית ומימין לשמאל.** ערכי הכלים (קטגוריות, אזורים) באנגלית, והממשק מתרגם עם `CATEGORY_HE` / `REGION_HE`.
 9. **שינוי בנתונים רק דרך `data/generate.py`**, לא עריכה ידנית של ה-CSV. אם משנים, מעדכנים את רשימת המקרים המכוונים בראש הקובץ ואת הטסטים.
 10. **שינוי ב-system prompt משפיע על ההערכה.** כל שינוי בו נכנס ב-PR נפרד עם הסבר.
+11. **כלים שקוראים משתמשים רק ב-`tools._select` (חיבור קריאה בלבד).** רק `record_expense_decision` פותח `db.connect_write`.
+12. **בדיקה בסט ההערכה = כל הערכים הנכונים מופיעים ואף ערך שגוי לא מופיע.** הערך הצפוי מחושב מבסיס הנתונים בזמן הבדיקה, לא נכתב ביד.
+13. **טסטים לכלים עם ערכים שחושבו ביד** ומקרי קצה (0, שלילי, טקסט, NaN). לא טסט שבודק רק "גדול מ-0".
+
+## הנתונים (חשוב: אל תנחש שמות עמודות)
+```
+budget_plan(category PK, planned_amount INTEGER >0)
+vendors(vendor_id PK, name, category FK, region IN (north,haifa,center,jerusalem,south), price REAL >0,
+        price_type IN (fixed,per_guest), review_count INTEGER >=0, positive_reviews INTEGER 0..review_count, package_desc)
+expenses(expense_id PK, category FK, vendor_id FK, amount INTEGER >0, date TEXT,
+         status IN (signed,deposit,paid,approved_by_user))
+```
+מקור האמת הוא `SCHEMA` ב-`db.py`. שינוי בסכמה מעדכנים גם כאן.
 
 ## לפני כל PR
 - `python -m pytest -q` עובר.

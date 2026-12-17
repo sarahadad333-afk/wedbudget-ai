@@ -54,7 +54,7 @@ def _ok(step: dict) -> bool:
 
 
 def _vendor_names() -> dict[str, str]:
-    return {v["vendor_id"]: v["name"] for v in tools._read_csv("vendors_market.csv")}
+    return {v["vendor_id"]: v["name"] for v in tools.all_vendors()}
 
 
 # ------------------------------------------------------------------ check builders
@@ -88,14 +88,37 @@ def not_called(tool: str) -> tuple[str, Check]:
 
 def mentions_top(category: str, region: str | None = None, max_price: float | None = None,
                  guests: int | None = None, k: int = 3) -> tuple[str, Check]:
-    """The answer names the top-k vendors that rank_vendors returns (by vendor_id or by name)."""
+    """
+    The lecturer's rule: ALL correct values appear and NO wrong value appears.
+      - every one of the top-k vendors that rank_vendors returns is named (by vendor_id or by name), and
+      - no OTHER vendor of this category is named. The only exception is the vendor the user asked about
+        (the ones the agent found with quote_vendor_name). An answer that lists the whole table fails.
+    The expected top-k is computed from the database at check time, never typed by hand.
+    """
     def check(res) -> bool:
         r = tools.rank_vendors(category, region, max_price, guests, *DEFAULT_WEIGHTS, top_k=k)
         if "error" in r:
             return False
         a = res.answer or ""
-        return all(t["vendor_id"] in a or t["name"] in a for t in r["top"])
-    return f"mentions top {k} {category}/{region}", check
+        if not all(t["vendor_id"] in a or t["name"] in a for t in r["top"]):
+            return False
+        allowed = {t["vendor_id"] for t in r["top"]}
+        for s in _steps(res, "rank_vendors"):
+            if _ok(s):
+                allowed |= {m["vendor_id"] for m in s["result"].get("quote_vendor_matches", [])}
+        return not _extra_vendors(a, category, allowed)
+    return f"mentions exactly the top {k} {category}/{region} (no other vendors)", check
+
+
+def _extra_vendors(answer: str, category: str, allowed: set[str]) -> list[str]:
+    """Vendors of this category that are named in the answer (by id or full name) but are not allowed."""
+    extra = []
+    for v in tools.all_vendors():
+        if v["category"] != category or v["vendor_id"] in allowed:
+            continue
+        if v["vendor_id"] in answer or v["name"] in answer:
+            extra.append(v["vendor_id"])
+    return extra
 
 
 def mentions_number(n: int | Callable[[], int]) -> tuple[str, Check]:

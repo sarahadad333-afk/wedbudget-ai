@@ -60,3 +60,18 @@ def test_write_case_needs_pending_action():
 def test_checks_never_raise_on_empty_result():
     for c in CASES:
         is_correct(c, AgentResult(answer=""))
+
+
+def test_extra_real_vendor_fails():
+    """Lecturer's rule: no wrong value may appear. Adding a 4th, real vendor is not a correct top-3 answer."""
+    args = {"category": "dj", "region": "center", "quote_vendor_name": "רון לוי"}
+    r = tools.rank_vendors(**args)
+    top = ", ".join(t["vendor_id"] for t in r["top"])
+    fourth = tools.rank_vendors("dj", "center", top_k=4)["top"][3]["vendor_id"]       # DJ-003
+    impact = tools.calculate_budget_impact("dj", 9500)
+    steps = [{"tool": "rank_vendors", "args": args, "result": r},
+             {"tool": "calculate_budget_impact", "args": {"category": "dj", "price": 9500}, "result": impact}]
+    good = f"DJ-001 חורג ב-{impact['overrun_amount']:,} ₪. עדיפים: {top}."
+    assert is_correct(BY_ID["R01"], AgentResult(answer=good, steps=steps))[0]
+    bad = good + f" גם {fourth} אפשרי."
+    assert not is_correct(BY_ID["R01"], AgentResult(answer=bad, steps=steps))[0]
