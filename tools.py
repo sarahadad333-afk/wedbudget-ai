@@ -7,9 +7,10 @@
 הכלים:
   get_budget_status(category=None)
   rank_vendors(category, region=None, max_price=None, guests=None, w_price=0.5, w_quality=0.5,
-               top_k=3, quote_vendor_name=None)
+               top_k=3, quote_vendor_name=None, style=None, kosher=None, min_rating=None)
   calculate_budget_impact(category, price)
-  record_expense_decision(category, vendor_id, final_price)   <- כותב. רק אחרי לחיצה על "אשר".
+  record_expense_decision(category, vendor_id=None, final_price, vendor_name=None)
+      <- כותב. רק אחרי לחיצה על "אשר". vendor_id לספק מהמאגר, או vendor_name לספק שהזוג מצא בעצמו.
 """
 from __future__ import annotations
 
@@ -25,16 +26,30 @@ import db
 DATA_DIR = Path(os.getenv("WEDBUDGET_DATA_DIR", Path(__file__).resolve().parent / "data"))
 
 CATEGORIES = ["venue", "catering", "dj", "photographer", "videographer", "bridal_dress",
-              "groom_suit", "makeup", "hair", "magnets", "flowers_design", "invitations"]
+              "groom_suit", "makeup", "hair", "magnets", "flowers_design", "invitations",
+              # the events around the wedding and more vendor types
+              "engagement", "henna", "rings", "guest_favors", "cake_desserts", "bar", "band",
+              "lighting_decor", "transport", "bridal_suite", "wedding_planner", "rabbi", "bachelorette"]
 REGIONS = ["north", "haifa", "center", "jerusalem", "south"]
 
 CATEGORY_HE = {
     "venue": "אולם", "catering": "קייטרינג", "dj": "דיג'יי", "photographer": "צלם",
     "videographer": "וידאו", "bridal_dress": "שמלת כלה", "groom_suit": "חליפת חתן",
     "makeup": "איפור", "hair": "תסרוקת", "magnets": "מגנטים", "flowers_design": "פרחים ועיצוב",
-    "invitations": "הזמנות",
+    "invitations": "הזמנות", "engagement": "אירוסין", "henna": "חינה", "rings": "טבעות",
+    "guest_favors": "מתנות לאורחים", "cake_desserts": "עוגה וקינוחים", "bar": "בר אלכוהול",
+    "band": "להקה ונגנים", "lighting_decor": "עיצוב ותאורה", "transport": "הסעות",
+    "bridal_suite": "סוויטת כלולות", "wedding_planner": "מפיקת אירועים", "rabbi": "רב / עורך טקס",
+    "bachelorette": "מסיבת רווקות",
 }
 REGION_HE = {"north": "צפון", "haifa": "חיפה", "center": "מרכז", "jerusalem": "ירושלים", "south": "דרום"}
+STYLES = ["classic", "modern", "boho", "rustic", "luxury", "minimalist", "mediterranean"]
+STYLE_HE = {"classic": "קלאסי", "modern": "מודרני", "boho": "בוהו", "rustic": "כפרי", "luxury": "יוקרתי",
+            "minimalist": "מינימליסטי", "mediterranean": "ים תיכוני"}
+KOSHER_LEVELS = ["regular", "mehadrin"]           # a filter: "regular" also accepts mehadrin
+KOSHER_HE = {"none": "לא כשר", "regular": "כשר (רבנות)", "mehadrin": "כשר למהדרין", "not_relevant": "לא רלוונטי"}
+CANCELLATION_HE = {"flexible": "גמישה (החזר מלא עד חודש לפני)", "moderate": "בינונית (החזר חלקי)",
+                   "strict": "קשוחה (המקדמה לא חוזרת)"}
 
 LOW_CONFIDENCE_REVIEWS = 10
 WILSON_Z = 1.96  # 95%
@@ -92,14 +107,56 @@ def _spent_by_category() -> dict[str, float]:
 
 
 def _signed_vendor(category: str) -> str | None:
+    """vendor_id of the signed vendor, or the name of a vendor the couple added themselves."""
     marks = ", ".join("?" for _ in SIGNED_STATUSES)
-    rows = _select(f"SELECT vendor_id FROM expenses WHERE category = ? AND status IN ({marks}) ORDER BY rowid LIMIT 1",
-                   (category, *sorted(SIGNED_STATUSES)))
-    return rows[0]["vendor_id"] if rows else None
+    rows = _select(f"SELECT vendor_id, external_vendor FROM expenses WHERE category = ? AND status IN ({marks}) "
+                   "ORDER BY rowid LIMIT 1", (category, *sorted(SIGNED_STATUSES)))
+    if not rows:
+        return None
+    return rows[0]["vendor_id"] or rows[0]["external_vendor"]
 
 
 def _normalize_name(s: str) -> str:
     return "".join(ch for ch in s if ch.isalnum()).lower()
+
+
+# the vendor page: details the agent can tell the couple about a vendor (all from the database)
+PROFILE_KEYS = ["avg_rating", "years_experience", "style", "kosher", "max_guests", "deposit_pct",
+                "cancellation", "includes", "highlight"]
+
+
+def _profile(v: dict) -> dict:
+    return {
+        "avg_rating": float(v["avg_rating"]), "years_experience": int(v["years_experience"]),
+        "style": v["style"], "kosher": v["kosher"],
+        "max_guests": int(v["max_guests"]) if v.get("max_guests") is not None else None,
+        "deposit_pct": int(v["deposit_pct"]), "cancellation": v["cancellation"],
+        "includes": v["includes"], "highlight": v["highlight"],
+    }
+
+
+def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating, guests) -> tuple[str, str] | None:
+    """The first filter this vendor fails, as (reason_code, reason), or None if it is a candidate."""
+    if region and v["region"] != region:
+        return "region", f"region is {v['region']}, not {region}"
+    if max_price is not None and item["total_price"] > max_price:
+        return "max_price", f"total price {item['total_price']} > max_price {round(max_price)}"
+    if guests is not None and item["max_guests"] is not None and guests > item["max_guests"]:
+        return "capacity", f"hosts up to {item['max_guests']} guests, fewer than {guests}"
+    if style and v["style"] != style:
+        return "style", f"style is {v['style']}, not {style}"
+    if kosher == "mehadrin" and v["kosher"] != "mehadrin":
+        return "kosher", f"kosher level is {v['kosher']}, not mehadrin"
+    if kosher == "regular" and v["kosher"] not in ("regular", "mehadrin"):
+        return "kosher", f"kosher level is {v['kosher']}"
+    if min_rating is not None and item["avg_rating"] < min_rating:
+        return "min_rating", f"rating {item['avg_rating']} < {min_rating}"
+    return None
+
+
+def kosher_relevant(category: str) -> bool:
+    """True for categories where kosher matters (food, venues, events); False for DJ, photographer..."""
+    return bool(_select("SELECT 1 FROM vendors WHERE category = ? AND kosher != 'not_relevant' LIMIT 1", (category,)))
 
 
 # ---------------------------------------------------------------- tool 1
@@ -145,9 +202,11 @@ def get_budget_status(category: str | None = None) -> dict:
 
 def rank_vendors(category: str, region: str | None = None, max_price: float | None = None,
                  guests: int | None = None, w_price: float = 0.5, w_quality: float = 0.5,
-                 top_k: int = 3, quote_vendor_name: str | None = None) -> dict:
+                 top_k: int = 3, quote_vendor_name: str | None = None, style: str | None = None,
+                 kosher: str | None = None, min_rating: float | None = None) -> dict:
     """
-    Filter vendors, then score them:
+    Filter vendors (region, max total price, style, kosher level, minimum star rating, capacity for the
+    number of guests), then score them:
       price_score   = cheapest candidate total price / vendor total price   (cheapest = 1)
       quality_score = Wilson 95% lower bound of positive_reviews / review_count
       total_score   = w_price * price_score + w_quality * quality_score
@@ -168,6 +227,16 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
             if err:
                 return {"error": err}
             guests = int(g)
+        if style is not None and style not in STYLES:
+            return {"error": f"Unknown style '{style}'. Valid values: {', '.join(STYLES)}"}
+        if kosher is not None and kosher not in KOSHER_LEVELS:
+            return {"error": f"Unknown kosher level '{kosher}'. Valid values: {', '.join(KOSHER_LEVELS)}"}
+        if min_rating is not None:
+            min_rating, err = _to_number(min_rating, "min_rating")
+            if err:
+                return {"error": err}
+            if min_rating > 5:
+                return {"error": "'min_rating' is a star rating between 1 and 5"}
         try:
             w_price, w_quality = float(w_price), float(w_quality)
             top_k = int(top_k)
@@ -192,13 +261,11 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 "vendor_id": v["vendor_id"], "name": v["name"], "region": v["region"],
                 "price": round(price), "price_type": v["price_type"], "total_price": round(total_price),
                 "review_count": int(v["review_count"]), "positive_reviews": int(v["positive_reviews"]),
-                "package_desc": v["package_desc"],
+                "package_desc": v["package_desc"], **_profile(v),
             }
-            if region and v["region"] != region:
-                excluded.append({**item, "reason_code": "region", "reason": f"region is {v['region']}, not {region}"})
-            elif max_price is not None and total_price > max_price:
-                excluded.append({**item, "reason_code": "max_price",
-                                 "reason": f"total price {round(total_price)} > max_price {round(max_price)}"})
+            reason = _exclusion(v, item, region, max_price, style, kosher, min_rating, guests)
+            if reason:
+                excluded.append({**item, "reason_code": reason[0], "reason": reason[1]})
             else:
                 candidates.append(item)
 
@@ -220,18 +287,22 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
         def compact(c: dict) -> dict:
             keys = ["rank", "vendor_id", "name", "region", "price", "price_type", "total_price",
                     "review_count", "positive_rate", "price_score", "quality_score", "total_score",
-                    "low_confidence", "package_desc"]
+                    "low_confidence", "package_desc", *PROFILE_KEYS]
             return {k: c[k] for k in keys if k in c}
 
         result: dict = {
             "category": category,
-            "filters": {"region": region, "max_price": max_price, "guests": guests},
+            "filters": {"region": region, "max_price": max_price, "guests": guests, "style": style,
+                        "kosher": kosher, "min_rating": min_rating},
             "weights": {"w_price": round(w_price, 3), "w_quality": round(w_quality, 3)},
             "candidates_count": len(candidates),
             "top": [compact(c) for c in candidates[:top_k]],
+            # vendors from other regions are only counted: listing them all would make every request much
+            # longer (the free tiers limit tokens per minute) and they are not relevant to the couple
+            "excluded_other_regions": sum(e["reason_code"] == "region" for e in excluded),
             "excluded": [{"vendor_id": e["vendor_id"], "name": e["name"], "region": e["region"],
                           "total_price": e["total_price"], "reason_code": e["reason_code"], "reason": e["reason"]}
-                         for e in excluded],
+                         for e in excluded if e["reason_code"] != "region"],
         }
         if not candidates:
             result["message"] = "No vendors match these filters."
@@ -244,8 +315,10 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                     matches.append({**compact(c), "status": "candidate"})
             for e in excluded:
                 if q and q in _normalize_name(e["name"]):
-                    matches.append({"vendor_id": e["vendor_id"], "name": e["name"], "region": e["region"],
-                                    "total_price": e["total_price"], "status": "excluded", "reason": e["reason"]})
+                    matches.append({**{k: e[k] for k in ("vendor_id", "name", "region", "price", "price_type",
+                                                          "total_price", "review_count", "package_desc",
+                                                          *PROFILE_KEYS)},
+                                    "status": "excluded", "reason": e["reason"]})
             result["quote_vendor_matches"] = matches
             if not matches:
                 result["quote_vendor_note"] = f"No vendor named like '{quote_vendor_name}' in this category."
@@ -297,37 +370,71 @@ def calculate_budget_impact(category: str, price: float) -> dict:
 
 # ---------------------------------------------------------------- tool 4 (write)
 
-def record_expense_decision(category: str, vendor_id: str, final_price: float) -> dict:
+MAX_VENDOR_NAME = 60
+
+
+def check_expense(category: Any, final_price: Any, vendor_id: Any = None, vendor_name: Any = None) -> dict:
     """
-    Insert an approved expense into the expenses table (wedbudget.db).
+    Validate a write request WITHOUT writing. Used before showing the Approve button and again when writing.
+    Returns {"error": ...} or the normalized values:
+      {"category", "final_price", "vendor_id" or None, "vendor_name", "region" or None, "external": bool}
+    A vendor the couple found themselves (vendor_name, not in the data) is allowed, unless the name is exactly
+    a vendor that IS in the data: then the agent must use its vendor_id.
+    """
+    err = _check_category(category)
+    if err:
+        return {"error": err}
+    price, err = _to_number(final_price, "final_price")
+    if err:
+        return {"error": err}
+    if vendor_id not in (None, ""):
+        vendor = get_vendor(vendor_id)
+        if vendor is None:
+            return {"error": f"Unknown vendor_id '{vendor_id}'. For a vendor the couple found themselves "
+                             "(not in the data), call again with vendor_name instead of vendor_id."}
+        if vendor["category"] != category:
+            return {"error": f"Vendor {vendor['vendor_id']} is in category '{vendor['category']}', not '{category}'"}
+        return {"category": category, "final_price": price, "vendor_id": vendor["vendor_id"],
+                "vendor_name": vendor["name"], "region": vendor["region"], "external": False}
+    name = " ".join(str(vendor_name or "").split())
+    if not name:
+        return {"error": "Give vendor_id (a vendor from the data) or vendor_name (a vendor the couple found themselves)."}
+    if len(name) > MAX_VENDOR_NAME:
+        return {"error": f"vendor_name is too long (max {MAX_VENDOR_NAME} characters)"}
+    same = [v for v in _select("SELECT vendor_id, name FROM vendors WHERE category = ?", (category,))
+            if _normalize_name(v["name"]) == _normalize_name(name)]
+    if same:
+        return {"error": f"'{name}' is in the data as {same[0]['vendor_id']}. Use vendor_id='{same[0]['vendor_id']}'."}
+    return {"category": category, "final_price": price, "vendor_id": None, "vendor_name": name,
+            "region": None, "external": True}
+
+
+def record_expense_decision(category: str, vendor_id: str | None = None, final_price: float | None = None,
+                            vendor_name: str | None = None) -> dict:
+    """
+    Insert an approved expense into the expenses table (wedbudget.db): with a vendor_id from the data, or with
+    vendor_name for a vendor the couple found themselves (stored in expenses.external_vendor).
     The agent NEVER calls this directly: the app runs it only after the user clicks "אשר".
     """
     try:
-        err = _check_category(category)
-        if err:
-            return {"error": err}
-        final_price, err = _to_number(final_price, "final_price")
-        if err:
-            return {"error": err}
-        vendor = get_vendor(vendor_id)
-        if vendor is None:
-            return {"error": f"Unknown vendor_id '{vendor_id}'"}
-        if vendor["category"] != category:
-            return {"error": f"Vendor {vendor_id} is in category '{vendor['category']}', not '{category}'"}
+        c = check_expense(category, final_price, vendor_id, vendor_name)
+        if "error" in c:
+            return c
         # the ONLY write in the project: a separate read-write connection, used after the user clicked "אשר"
         con = db.connect_write(DATA_DIR)
         try:
             n = con.execute("SELECT COUNT(*) FROM expenses").fetchone()[0]
-            row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": vendor_id,
-                   "amount": round(final_price), "date": date.today().isoformat(), "status": "approved_by_user"}
-            con.execute("INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) "
-                        "VALUES (:expense_id, :category, :vendor_id, :amount, :date, :status)", row)
+            row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": c["vendor_id"],
+                   "external_vendor": c["vendor_name"] if c["external"] else None,
+                   "amount": round(c["final_price"]), "date": date.today().isoformat(), "status": "approved_by_user"}
+            con.execute("INSERT INTO expenses (expense_id, category, vendor_id, external_vendor, amount, date, status) "
+                        "VALUES (:expense_id, :category, :vendor_id, :external_vendor, :amount, :date, :status)", row)
             con.commit()
         except sqlite3.IntegrityError as e:   # the database rejected the row (constraint)
             return {"error": f"The database rejected this expense: {e}"}
         finally:
             con.close()
-        return {"recorded": True, "expense": row, "vendor_name": vendor["name"]}
+        return {"recorded": True, "expense": row, "vendor_name": c["vendor_name"], "external": c["external"]}
     except Exception as e:
         return {"error": f"record_expense_decision failed: {e}"}
 
@@ -355,17 +462,27 @@ TOOL_SCHEMAS = [
     }},
     {"type": "function", "function": {
         "name": "rank_vendors",
-        "description": "Filter vendors in a category (region, max total price) and rank them with a fixed score: "
-                       "price score + Wilson lower bound of positive reviews. Returns the top vendors, excluded "
-                       "vendors with reasons, and low_confidence flags. Use quote_vendor_name to locate a vendor "
-                       "the user got a quote from.",
+        "description": "Filter vendors in a category (region, max total price, style, kosher level, minimum star "
+                       "rating, capacity for the guests) and rank them with a fixed score: price score + Wilson lower "
+                       "bound of positive reviews. Returns the top vendors with their full vendor page (star rating, "
+                       "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
+                       "what couples say), excluded vendors with reasons, and low_confidence flags. Use "
+                       "quote_vendor_name to locate a specific vendor.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
             "region": {"type": "string", "enum": REGIONS, "description": "Region filter."},
             "max_price": {"type": "number", "description": "Maximum total price in ILS."},
             "guests": {"type": "integer", "description": "Number of guests. Required for catering (per-guest prices)."},
             "top_k": {"type": "integer", "description": "How many top vendors to return (default 3, max 5)."},
-            "quote_vendor_name": {"type": "string", "description": "Name (or part of it) of the vendor the user got a quote from."},
+            "quote_vendor_name": {"type": "string", "description": "Name (or part of it) of a specific vendor: the one "
+                                  "the user got a quote from, or the one they want to know everything about. "
+                                  "The match comes back with the full vendor page."},
+            "style": {"type": "string", "enum": STYLES, "description": "Style the couple wants: classic=קלאסי, "
+                      "modern=מודרני, boho=בוהו, rustic=כפרי, luxury=יוקרתי, minimalist=מינימליסטי, "
+                      "mediterranean=ים תיכוני."},
+            "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
+                       "mehadrin=כשר למהדרין. Only for food, venues and events."},
+            "min_rating": {"type": "number", "description": "Minimum average star rating (1-5)."},
         }, "required": ["category"]},
     }},
     {"type": "function", "function": {
@@ -381,12 +498,15 @@ TOOL_SCHEMAS = [
         "name": "record_expense_decision",
         "description": "Record a decision to sign with a vendor in the expenses table. This is a WRITE action: "
                        "it only runs after the user clicks the Approve button in the app. Call it only when the user "
-                       "explicitly chose a specific vendor and price.",
+                       "explicitly chose a specific vendor and price. Give vendor_id for a vendor from the data, or "
+                       "vendor_name for a vendor the couple found themselves that is not in the data.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
-            "vendor_id": {"type": "string", "description": "vendor_id from rank_vendors, e.g. DJ-002."},
             "final_price": {"type": "number", "description": "Agreed total price in ILS."},
-        }, "required": ["category", "vendor_id", "final_price"]},
+            "vendor_id": {"type": "string", "description": "vendor_id from rank_vendors, e.g. DJ-002."},
+            "vendor_name": {"type": "string", "description": "Only for a vendor that is NOT in the data: its name "
+                            "as the user wrote it, e.g. 'DJ דני'."},
+        }, "required": ["category", "final_price"]},
     }},
 ]
 

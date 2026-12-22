@@ -31,14 +31,20 @@
 13. **טסטים לכלים עם ערכים שחושבו ביד** ומקרי קצה (0, שלילי, טקסט, NaN). לא טסט שבודק רק "גדול מ-0".
 
 ## הנתונים (חשוב: אל תנחש שמות עמודות)
+25 קטגוריות (החתונה והאירועים סביבה: אירוסין, חינה, מסיבת רווקות ועוד), 19 ספקים בכל קטגוריה.
+הקטגוריות מוגדרות ב-`tools.CATEGORIES` וב-`data/generate.py`. קטגוריה חדשה מוסיפים בשניהם, וגם ב-`CATEGORY_HE`.
 ```
 budget_plan(category PK, planned_amount INTEGER >0)
 vendors(vendor_id PK, name, category FK, region IN (north,haifa,center,jerusalem,south), price REAL >0,
-        price_type IN (fixed,per_guest), review_count INTEGER >=0, positive_reviews INTEGER 0..review_count, package_desc)
-expenses(expense_id PK, category FK, vendor_id FK, amount INTEGER >0, date TEXT,
-         status IN (signed,deposit,paid,approved_by_user))
+        price_type IN (fixed,per_guest), review_count INTEGER >=0, positive_reviews INTEGER 0..review_count, package_desc,
+        avg_rating REAL 1..5, years_experience INTEGER >=0,
+        style IN (classic,modern,boho,rustic,luxury,minimalist,mediterranean),
+        kosher IN (none,regular,mehadrin,not_relevant), max_guests INTEGER >0 or NULL, deposit_pct INTEGER 0..100,
+        cancellation IN (flexible,moderate,strict), includes, highlight)
+expenses(expense_id PK, category FK, vendor_id FK or NULL, external_vendor TEXT or NULL (exactly one of the two),
+         amount INTEGER >0, date TEXT, status IN (signed,deposit,paid,approved_by_user))
 ```
-מקור האמת הוא `SCHEMA` ב-`db.py`. שינוי בסכמה מעדכנים גם כאן.
+מקור האמת הוא `SCHEMA` ב-`db.py`. שינוי בסכמה מעדכנים גם כאן, ומעלים את `SCHEMA_VERSION`.
 
 ## לפני כל PR
 - `python -m pytest -q` עובר.

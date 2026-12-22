@@ -98,3 +98,127 @@ def test_bad_json_arguments_return_error_to_model():
     client = FakeClient([bad, _completion("סליחה")])
     res = agent.run_agent("שאלה", [], "Qwen (Groq)", client_factory=_factory(client))
     assert "error" in res.steps[0]["result"] and res.answer == "סליחה"
+
+
+# ------------------------------------------------------------------ malformed tool calls (Groq tool_use_failed)
+
+def _tool_use_failed(failed_generation):
+    req = httpx.Request("POST", "https://example.invalid")
+    body = {"message": "Failed to call a function. Please adjust your prompt.", "type": "invalid_request_error",
+            "code": "tool_use_failed", "failed_generation": failed_generation}
+    return openai.BadRequestError("Error code: 400 - tool_use_failed", response=httpx.Response(400, request=req),
+                                  body=body)
+
+
+def test_malformed_tool_call_is_repaired_from_failed_generation():
+    raw = '<tool_call>{"name": "get_budget_status", "parameters": {"category": "dj"}}</tool_call>'
+    client = FakeClient([_tool_use_failed(raw), _completion("נשארו 8,000 ₪.")])
+    res = agent.run_agent("כמה נשאר לדיג'יי?", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.error is None and res.answer == "נשארו 8,000 ₪."
+    assert res.steps[0]["tool"] == "get_budget_status" and "categories" in res.steps[0]["result"]
+    assert res.recovered == 1 and len(client.calls) == 2
+    # the repaired call is in the history in the standard format, followed by its tool result
+    assert res.history[1]["tool_calls"][0]["function"]["name"] == "get_budget_status"
+    assert res.history[2]["role"] == "tool" and res.history[2]["tool_call_id"] == res.history[1]["tool_calls"][0]["id"]
+
+
+def test_unusable_tool_call_is_retried_with_a_nudge():
+    client = FakeClient([_tool_use_failed("I will call rank_vendors with dj..."), _completion("הנה התשובה")])
+    res = agent.run_agent("שאלה", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.error is None and res.answer == "הנה התשובה" and res.recovered == 1
+    assert client.calls[1]["messages"][-1]["content"] == agent.NUDGE        # the retry asks for a valid call
+    assert all(m.get("content") != agent.NUDGE for m in res.history)        # the nudge is not kept in the chat
+
+
+def test_repeated_malformed_calls_end_with_a_hebrew_message():
+    client = FakeClient([_tool_use_failed("bad")] * (agent.MAX_REPAIRS + 1))
+    res = agent.run_agent("שאלה", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert "קריאה לא תקינה" in res.error and len(client.calls) == agent.MAX_REPAIRS + 1
+
+
+def test_salvage_ignores_unknown_tools_and_bad_json():
+    assert agent.salvage_tool_calls(_tool_use_failed('{"name": "delete_everything", "arguments": {}}')) is None
+    assert agent.salvage_tool_calls(_tool_use_failed('{"name": "rank_vendors", "arguments": "{oops"}')) is None
+    calls = agent.salvage_tool_calls(_tool_use_failed(
+        '[{"name": "rank_vendors", "arguments": {"category": "dj"}}, '
+        '{"type": "function", "function": {"name": "calculate_budget_impact", "arguments": "{\\"category\\": \\"dj\\", \\"price\\": 9500}"}}]'))
+    assert [c["function"]["name"] for c in calls] == ["rank_vendors", "calculate_budget_impact"]
+
+
+# ------------------------------------------------------------------ the couple's preferences
+
+def test_preferences_fill_rank_vendors_but_the_chat_wins():
+    client = FakeClient([_completion(calls=[("rank_vendors", {"category": "photographer", "region": "north"})]),
+                         _completion("הנה 3 צלמים")])
+    prefs = {"region": "center", "style": "boho", "min_rating": 4.0, "kosher": "mehadrin", "guests": 0}
+    res = agent.run_agent("צלם בצפון", [], "Qwen (Groq)", client_factory=_factory(client), prefs=prefs)
+    args = res.steps[0]["args"]
+    assert args["region"] == "north"                       # what the user asked in the chat wins
+    assert args["min_rating"] == 4.0                        # filled from the preferences
+    assert "kosher" not in args                             # kosher does not apply to photographers
+    assert "guests" not in args                             # 0 = not set
+    assert res.steps[0]["model_args"] == {"category": "photographer", "region": "north"}
+    assert "COUPLE PREFERENCES" in client.calls[0]["messages"][0]["content"]
+
+
+def test_kosher_preference_applies_to_catering():
+    args, notes = agent.apply_preferences({"category": "catering"}, {"kosher": "mehadrin", "guests": 200})
+    assert args["kosher"] == "mehadrin" and args["guests"] == 200 and set(notes) == {"kosher", "guests"}
+    r = tools.rank_vendors(**args)
+    assert all(t["kosher"] == "mehadrin" for t in r["top"])
+
+
+def test_style_preference_is_relaxed_when_too_few_vendors_match():
+    # pick a style that has fewer than 3 DJs in the center
+    styles = [x for x in tools.STYLES if tools.rank_vendors("dj", "center", style=x)["candidates_count"] < 3]
+    args, notes = agent.apply_preferences({"category": "dj", "region": "center"}, {"style": styles[0]})
+    assert "style" not in args and "style_relaxed" in notes
+    assert tools.rank_vendors(**args)["candidates_count"] >= 3
+
+
+def test_no_preferences_means_no_change():
+    assert agent.apply_preferences({"category": "dj"}, {}) == ({"category": "dj"}, [])
+    assert agent.prefs_text({}) == ""
+    assert agent.clean_prefs({"region": "mars", "style": "", "guests": None, "hack": 1}) == {}
+
+
+# ------------------------------------------------------------------ a vendor the couple found themselves
+
+def test_outside_vendor_waits_for_approval_then_is_recorded(fresh_data):
+    client = FakeClient([
+        _completion(calls=[("record_expense_decision", {"category": "dj", "vendor_name": "DJ דני", "final_price": 5200})]),
+        _completion("לחצו אשר כדי לרשום."),
+    ])
+    res = agent.run_agent("סגרנו עם DJ דני ב-5,200", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.pending_action["external"] is True and res.pending_action["vendor_name"] == "DJ דני"
+    before = tools.get_budget_status("dj")["categories"][0]
+    text, _, out = agent.apply_decision(res.pending_action, True, res.history)
+    assert out["recorded"] is True and out["expense"]["external_vendor"] == "DJ דני" and "בעצמכם" in text
+    after = tools.get_budget_status("dj")["categories"][0]
+    assert after["spent"] == before["spent"] + 5200 and after["signed_vendor_id"] == "DJ דני"
+
+
+# --- answers that did not come from the data
+
+def test_invented_vendors_are_discarded_and_a_tool_is_forced():
+    invented = "SoundWave (DJ-001), מחיר: 6,500 ₪, דירוג: 4.8 ⭐"
+    client = FakeClient([_completion(invented),
+                         _completion(calls=[("rank_vendors", {"category": "dj", "region": "north"})]),
+                         _completion("הנה האפשרויות מהנתונים, החל מ-6,500 ₪.")])
+    res = agent.run_agent("מחפשים תקליטן", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert [c["tool_choice"] for c in client.calls] == ["auto", "required", "auto"]
+    assert [s["tool"] for s in res.steps] == ["rank_vendors"]
+    assert "SoundWave" not in res.answer and "SoundWave" not in json.dumps(res.history, ensure_ascii=False)
+    assert agent.GROUNDING_NUDGE not in json.dumps(res.history, ensure_ascii=False)
+
+
+def test_repeated_invention_ends_with_an_honest_message():
+    client = FakeClient([_completion("DJ-001 ב-6,500 ₪")] * 2)
+    res = agent.run_agent("מחפשים תקליטן", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.answer == agent.UNGROUNDED_MESSAGE and res.steps == [] and res.requests == 2
+
+
+def test_small_talk_and_questions_need_no_tool():
+    client = FakeClient([_completion("מזל טוב! 💍 כמה אורחים אתם מתכננים?")])
+    res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.requests == 1 and res.answer.startswith("מזל טוב")
