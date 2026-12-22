@@ -63,6 +63,8 @@ body, gradio-app { background: var(--wb-ivory) !important; }
               var(--wb-ivory) !important; }
 .gradio-container .prose, .gradio-container label, .gradio-container textarea,
 .gradio-container input { direction: rtl; text-align: right; }
+/* sliders: Gradio prints min on the left and max on the right, so the handle must run the same way */
+.gradio-container input[type="range"] { direction: ltr; }
 .gradio-container .prose { font-size: 15px; line-height: 1.6; }
 .gradio-container textarea, .gradio-container input { font-size: 15px !important; }
 .gradio-container button { font-size: 14px !important; border-radius: 8px !important; }
