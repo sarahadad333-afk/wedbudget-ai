@@ -31,6 +31,22 @@ EXAMPLES = [
     "מי עושה חינה בירושלים? ספרו לי על האפשרות הכי טובה",
 ]
 
+# the couple's preferences panel: (label, value); "" = doesn't matter
+REGION_CHOICES = [("לא משנה", "")] + [(tools.REGION_HE[r], r) for r in tools.REGIONS]
+STYLE_CHOICES = [("לא משנה", "")] + [(tools.STYLE_HE[x], x) for x in tools.STYLES]
+KOSHER_CHOICES = [("לא משנה", ""), ("כשר", "regular"), ("כשר למהדרין", "mehadrin")]
+
+
+def prefs_of(region, guests, style, kosher, min_rating) -> dict:
+    """The preferences panel as a dict for the agent (empty values are dropped by agent.clean_prefs)."""
+    try:
+        g = int(guests) if guests not in (None, "") and float(guests) > 0 else None
+    except (TypeError, ValueError):
+        g = None
+    return agent.clean_prefs({"region": region or None, "guests": g, "style": style or None,
+                              "kosher": kosher or None, "min_rating": float(min_rating or 0) or None})
+
+
 # Colors from the validated reference palette (categorical slots 1-2, status critical)
 C_PLANNED, C_SPENT, C_CRITICAL = "#257de0", "#f47230", "#dc3c3d"  # over budget is marked by "⚠️ חריגה" text
 
@@ -260,10 +276,11 @@ def render_impact_card(res: dict) -> str:
             f"<td>{_ils(res['total_remaining_after'])}</td></tr></table>{warn}</div>")
 
 
-def render_steps(steps: list[dict], requests: int, model_key: str) -> str:
+def render_steps(steps: list[dict], requests: int, model_key: str, recovered: int = 0) -> str:
+    fixed = (f"\n\n🔧 המודל כתב {recovered} קריאות לא תקינות לכלי, והסוכן תיקן אותן לבד." if recovered else "")
     if not steps:
-        return f"לא הופעלו כלים בשאלה האחרונה. (בקשות למודל: {requests}, מודל: {model_key})"
-    parts = [f"**מודל:** {model_key} · **בקשות למודל בשאלה הזו (M):** {requests} · **קריאות לכלים:** {len(steps)}\n"]
+        return f"לא הופעלו כלים בשאלה האחרונה. (בקשות למודל: {requests}, מודל: {model_key}){fixed}"
+    parts = [f"**מודל:** {model_key} · **בקשות למודל בשאלה הזו (M):** {requests} · **קריאות לכלים:** {len(steps)}{fixed}\n"]
     for i, s in enumerate(steps, 1):
         ok = "❌ שגיאה" if isinstance(s["result"], dict) and "error" in s["result"] else "✅"
         args = json.dumps(s["args"], ensure_ascii=False)
@@ -285,7 +302,8 @@ def tool_error_notes(steps: list[dict]) -> str:
 
 # ------------------------------------------------------------------ event handlers
 
-def respond(user_text, chat, history, model_key, w_price, pending, last_rank):
+def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
+            region, guests, style, kosher, min_rating):
     """Generator: shows a loading message first, then the agent's answer and results."""
     user_text = (user_text or "").strip()
     no = gr.update()
@@ -302,13 +320,14 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank):
     yield (chat, "", "⏳ הסוכן עובד...", no, no, no, no, no, no, no, no)
 
     weights = (float(w_price), round(1 - float(w_price), 2))
-    res = agent.run_agent(user_text, history or [], model_key, weights)
+    res = agent.run_agent(user_text, history or [], model_key, weights,
+                          prefs=prefs_of(region, guests, style, kosher, min_rating))
 
     if res.error:
         chat[-1] = {"role": "assistant", "content": f"⚠️ {res.error}"}
         # keep the previous history so the user can simply retry
         yield (chat, "", f"⚠️ {res.error}", history, pending, last_rank, no, no, no,
-               render_steps(res.steps, res.requests, model_key), gr.update(visible=False))
+               render_steps(res.steps, res.requests, model_key, res.recovered), gr.update(visible=False))
         return
 
     chat[-1] = {"role": "assistant", "content": res.answer}
@@ -320,7 +339,8 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank):
             continue
         if s["tool"] == "rank_vendors":
             rank_html = gr.update(value=render_rank_table(r), visible=True)
-            last_rank = {k: v for k, v in s["args"].items() if k not in ("w_price", "w_quality")}
+            # the model's own arguments: preferences and weights are re-applied when the couple changes them
+            last_rank = {k: v for k, v in s.get("model_args", s["args"]).items() if k not in ("w_price", "w_quality")}
         elif s["tool"] == "get_budget_status":
             chart = gr.update(value=render_budget_chart(r), visible=True)
         elif s["tool"] == "calculate_budget_impact":
@@ -330,7 +350,7 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank):
     # the approval box appears only when the agent asked for a write action
     approval = gr.update(visible=bool(res.pending_action))
     yield (chat, "", status, res.history, res.pending_action, last_rank, rank_html, chart, impact_html,
-           render_steps(res.steps, res.requests, model_key), approval)
+           render_steps(res.steps, res.requests, model_key, res.recovered), approval)
 
 
 def decide(approved: bool, chat, history, pending):
@@ -344,12 +364,13 @@ def decide(approved: bool, chat, history, pending):
     return chat, history, None, gr.update(visible=False), "", chart
 
 
-def rerank(w_price, last_rank):
-    """Slider moved: recompute the ranking instantly with the same filters (no model call)."""
+def rerank(w_price, last_rank, region, guests, style, kosher, min_rating):
+    """Weights or preferences changed: recompute the last ranking instantly (no model call)."""
     label = f"מחיר {float(w_price):.1f} · איכות {1 - float(w_price):.1f}"
     if not last_rank:
         return gr.update(), label
-    r = tools.rank_vendors(**last_rank, w_price=float(w_price), w_quality=round(1 - float(w_price), 2))
+    args, _ = agent.apply_preferences(last_rank, prefs_of(region, guests, style, kosher, min_rating))
+    r = tools.rank_vendors(**args, w_price=float(w_price), w_quality=round(1 - float(w_price), 2))
     return gr.update(value=render_rank_table(r), visible=True), label
 
 
@@ -371,10 +392,7 @@ def build_ui() -> gr.Blocks:
             gr.Markdown("### ⚙️ הגדרות")
             model_dd = gr.Dropdown(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל",
                                    info="החלפת מודל היא שינוי בהגדרה בלבד (config.py)")
-            w_slider = gr.Slider(0, 1, value=0.5, step=0.1, label="משקל המחיר בדירוג",
-                                 info="משקל האיכות = 1 פחות משקל המחיר")
-            w_label = gr.Markdown("מחיר 0.5 · איכות 0.5")
-            new_btn = gr.Button("🗑️ שיחה חדשה", variant="secondary")
+            side_new_btn = gr.Button("✨ שיחה חדשה", variant="secondary")
             gr.Markdown("הנתונים סינתטיים, לצורך פרויקט בקורס.\n\n"
                         "בשכבה החינמית האפליקציה \"נרדמת\" אחרי זמן בלי שימוש, והטעינה הראשונה יכולה "
                         "לקחת עשרות שניות.")
@@ -385,6 +403,24 @@ def build_ui() -> gr.Blocks:
                 "החלופיים וממליץ על 3 הטובים ביותר. רישום הוצאה מתבצע רק אחרי שתאשרו.</p>",
                 elem_classes="wb-hero")
 
+        with gr.Accordion("💕 מה חשוב לנו? הסוכן ידרג את הספקים לפי זה", open=True, elem_classes="wb-prefs"):
+            with gr.Row():
+                region_dd = gr.Dropdown(REGION_CHOICES, value="", label="אזור")
+                guests_nb = gr.Number(value=None, label="מספר אורחים", precision=0, minimum=0)
+                style_dd = gr.Dropdown(STYLE_CHOICES, value="", label="סגנון")
+                kosher_dd = gr.Dropdown(KOSHER_CHOICES, value="", label="כשרות",
+                                        info="רק לאוכל, אולמות ואירועים")
+            with gr.Row():
+                rating_sl = gr.Slider(0, 5, value=0, step=0.5, label="דירוג מינימלי (כוכבים)",
+                                      info="0 = לא משנה")
+                w_slider = gr.Slider(0, 1, value=0.5, step=0.1, label="מה חשוב יותר: מחיר או איכות?",
+                                     info="ימינה = המחיר חשוב יותר")
+            w_label = gr.Markdown("מחיר 0.5 · איכות 0.5")
+            gr.Markdown("אפשר גם לכתוב לסוכן בצ'אט מה חשוב לכם. מה שכתוב בצ'אט קובע. "
+                        "רוצים ספק אחר מהרשימה, או ספק שמצאתם בעצמכם? פשוט כתבו לסוכן, למשל: "
+                        "\"סגרנו עם DJ דני ב-5,200 ₪\".", elem_classes="wb-note")
+        prefs_in = [region_dd, guests_nb, style_dd, kosher_dd, rating_sl]
+
         chatbot = gr.Chatbot(label="שיחה", rtl=True, height=350, layout="bubble", elem_classes="wb-chat",
                              feedback_options=None, reasoning_tags=[("<think>", "</think>")],
                              placeholder="שאלו על הצעת מחיר, על ספקים או על התקציב. אפשר להתחיל מכפתור למטה.")
@@ -392,6 +428,7 @@ def build_ui() -> gr.Blocks:
             msg = gr.Textbox(placeholder="למשל: קיבלנו הצעה מצלם ב-12,000 ₪ בצפון, לסגור?", show_label=False,
                              rtl=True, scale=5, autofocus=True)
             send = gr.Button("שליחה", variant="primary", scale=1)
+            new_btn = gr.Button("✨ שיחה חדשה", variant="secondary", scale=1)
 
         gr.Markdown("💡 שאלות לדוגמה:", elem_classes="wb-section-title")
         with gr.Row(elem_classes="wb-examples"):
@@ -415,14 +452,16 @@ def build_ui() -> gr.Blocks:
         # --- wiring
         outputs = [chatbot, msg, status, history, pending, last_rank, rank_html, budget_plot, impact_html,
                    steps_md, approval_box]
-        inputs = [msg, chatbot, history, model_dd, w_slider, pending, last_rank]
+        inputs = [msg, chatbot, history, model_dd, w_slider, pending, last_rank, *prefs_in]
 
         def show_approval_text(p):
             if not p:
                 return gr.update()
             a = p["args"]
+            who = (f"{p['vendor_name']} (ספק שמצאתם בעצמכם, לא מהמאגר)" if p.get("external")
+                   else f"{p['vendor_name']} ({a['vendor_id']}, {_he_region(p['region'])})")
             return (f"### ✋ אישור לפני רישום\nהסוכן מבקש לרשום הוצאה:\n\n"
-                    f"- **ספק:** {p['vendor_name']} ({a['vendor_id']}, {_he_region(p['region'])})\n"
+                    f"- **ספק:** {who}\n"
                     f"- **קטגוריה:** {_he_cat(a['category'])}\n- **סכום:** {_ils(float(a['final_price']))}\n\n"
                     "שום דבר לא נכתב עד שתלחצו **אשר**.")
 
@@ -437,9 +476,14 @@ def build_ui() -> gr.Blocks:
         approve_btn.click(lambda c, h, p: decide(True, c, h, p), [chatbot, history, pending], decide_out)
         reject_btn.click(lambda c, h, p: decide(False, c, h, p), [chatbot, history, pending], decide_out)
 
-        w_slider.change(rerank, [w_slider, last_rank], [rank_html, w_label])
-        new_btn.click(new_chat, None, [chatbot, history, pending, last_rank, msg, status, rank_html,
-                                       budget_plot, impact_html, steps_md, approval_box])
+        for comp in (w_slider, *prefs_in):
+            comp.change(rerank, [w_slider, last_rank, *prefs_in], [rank_html, w_label])
+        clear_out = [chatbot, history, pending, last_rank, msg, status, rank_html,
+                     budget_plot, impact_html, steps_md, approval_box]
+        for b in (new_btn, side_new_btn):
+            b.click(new_chat, None, clear_out)
+        # the chat's own 🗑 button must also clear what the model remembers, not only the screen
+        chatbot.clear(new_chat, None, clear_out)
     return demo
 
 

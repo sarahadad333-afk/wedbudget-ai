@@ -41,10 +41,10 @@ vendors(vendor_id PK, name, category FK, region IN (north,haifa,center,jerusalem
         style IN (classic,modern,boho,rustic,luxury,minimalist,mediterranean),
         kosher IN (none,regular,mehadrin,not_relevant), max_guests INTEGER >0 or NULL, deposit_pct INTEGER 0..100,
         cancellation IN (flexible,moderate,strict), includes, highlight)
-expenses(expense_id PK, category FK, vendor_id FK, amount INTEGER >0, date TEXT,
-         status IN (signed,deposit,paid,approved_by_user))
+expenses(expense_id PK, category FK, vendor_id FK or NULL, external_vendor TEXT or NULL (exactly one of the two),
+         amount INTEGER >0, date TEXT, status IN (signed,deposit,paid,approved_by_user))
 ```
-מקור האמת הוא `SCHEMA` ב-`db.py`. שינוי בסכמה מעדכנים גם כאן.
+מקור האמת הוא `SCHEMA` ב-`db.py`. שינוי בסכמה מעדכנים גם כאן, ומעלים את `SCHEMA_VERSION`.
 
 ## לפני כל PR
 - `python -m pytest -q` עובר.

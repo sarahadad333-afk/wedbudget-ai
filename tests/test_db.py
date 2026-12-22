@@ -38,10 +38,15 @@ def test_a_good_vendor_row_is_accepted(fresh_data):
 
 
 @pytest.mark.parametrize("sql", [
-    "INSERT INTO expenses VALUES ('EXP-900','dj','DJ-002',-100,'2026-12-01','signed')",      # negative amount
-    "INSERT INTO expenses VALUES ('EXP-900','dj','NO-SUCH',100,'2026-12-01','signed')",      # unknown vendor
-    "INSERT INTO expenses VALUES ('EXP-900','dj','DJ-002',100,'2026-12-01','maybe')",        # unknown status
-    "INSERT INTO expenses VALUES ('EXP-001','dj','DJ-002',100,'2026-12-01','signed')",       # duplicate id
+    "INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) VALUES ('EXP-900','dj','DJ-002',-100,'2026-12-01','signed')",      # negative amount
+    "INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) VALUES ('EXP-900','dj','NO-SUCH',100,'2026-12-01','signed')",      # unknown vendor
+    "INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) VALUES ('EXP-900','dj','DJ-002',100,'2026-12-01','maybe')",        # unknown status
+    "INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) VALUES ('EXP-001','dj','DJ-002',100,'2026-12-01','signed')",       # duplicate id
+    "INSERT INTO expenses (expense_id, category, amount, date, status) VALUES ('EXP-900','dj',100,'2026-12-01','signed')",   # no vendor at all
+    "INSERT INTO expenses (expense_id, category, vendor_id, external_vendor, amount, date, status) "
+    "VALUES ('EXP-900','dj','DJ-002','DJ דני',100,'2026-12-01','signed')",                         # both kinds of vendor
+    "INSERT INTO expenses (expense_id, category, external_vendor, amount, date, status) "
+    "VALUES ('EXP-900','dj','   ',100,'2026-12-01','signed')",                                     # blank name
     _vendor_row(price=0),                                   # price 0
     _vendor_row(region="'mars'"),                           # unknown region
     _vendor_row(reviews="3,5"),                             # positive > total
@@ -102,3 +107,29 @@ def test_record_rejects_vendor_from_other_category(fresh_data):
 def test_record_gets_next_id_and_status(fresh_data):
     out = tools.record_expense_decision("dj", "DJ-002", 7200)
     assert out["expense"]["expense_id"] == "EXP-007" and out["expense"]["status"] == "approved_by_user"
+
+
+def test_outside_vendor_is_recorded_without_vendor_id(fresh_data):
+    out = tools.record_expense_decision("dj", final_price=5200, vendor_name="  DJ   דני ")
+    assert out["recorded"] is True and out["external"] is True
+    row = tools._select("SELECT * FROM expenses WHERE expense_id = ?", (out["expense"]["expense_id"],))[0]
+    assert row["vendor_id"] is None and row["external_vendor"] == "DJ דני" and row["amount"] == 5200
+
+
+def test_outside_vendor_name_that_is_in_the_data_must_use_its_id(fresh_data):
+    name = tools.get_vendor("DJ-002")["name"]
+    out = tools.record_expense_decision("dj", final_price=7200, vendor_name=name)
+    assert "error" in out and "DJ-002" in out["error"]
+    assert "error" in tools.record_expense_decision("dj", final_price=5200)                    # no vendor at all
+    assert "error" in tools.record_expense_decision("dj", final_price=5200, vendor_name="x" * 61)
+    assert len(tools._select("SELECT * FROM expenses")) == 6                                   # nothing written
+
+
+def test_database_from_an_older_version_is_rebuilt(fresh_data):
+    path = db.build(fresh_data)
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA user_version = 1")
+    con.close()
+    db.build(fresh_data)
+    assert db._version(path) == db.SCHEMA_VERSION
+    assert "external_vendor" in {r["name"] for r in tools._select("PRAGMA table_info(expenses)")}
