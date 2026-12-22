@@ -184,6 +184,18 @@ NUDGE = ("Your last tool call could not be parsed. Call the tool again: use only
          "names from the schema, put the arguments in a valid JSON object, numbers without quotes or ₪, and no text "
          "inside the arguments.")
 MAX_REPAIRS = 2
+
+# An answer with vendor data (price, vendor id, rating) although no tool ran in this turn: the model made it up.
+GROUNDING_NUDGE = ("Your last answer was discarded: it contained vendors, prices or ratings, but you did not call any "
+                   "tool. Call the right tool now (rank_vendors for vendors) and answer only from its result.")
+UNGROUNDED_MESSAGE = "לא הצלחתי לבדוק את זה בנתונים שלנו, ולכן אני לא רוצה לנחש. נסו לשאול שוב, למשל: \"דרגו לי צלמים בצפון\"."
+_DATA_CLAIM_RE = re.compile(r"\d\s*(?:₪|ש\"ח|ש״ח|שקל)|₪\s*\d|\b[A-Z]{3,}-\d{2,}\b|⭐|דירוג\W{0,6}\d")
+
+
+def looks_like_data(text: str | None) -> bool:
+    return bool(_DATA_CLAIM_RE.search(text or ""))
+
+
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 
 
@@ -251,16 +263,18 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
         result.error = str(e)
         return result
 
+    must_use_tool = False
     for _ in range(MAX_STEPS):
         assistant, tool_calls, repairs = None, [], 0
         while assistant is None:
-            nudge = [{"role": "user", "content": NUDGE}] if repairs else []
+            nudge = [{"role": "user", "content": GROUNDING_NUDGE}] if must_use_tool else []
+            nudge += [{"role": "user", "content": NUDGE}] if repairs else []
             try:
                 response = client.chat.completions.create(
                     model=model_name,
                     messages=[{"role": "system", "content": system}] + result.history + nudge,
                     tools=tools.TOOL_SCHEMAS,
-                    tool_choice="auto",
+                    tool_choice="required" if must_use_tool else "auto",
                     temperature=TEMPERATURE,
                 )
                 result.requests += 1
@@ -285,6 +299,12 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                     result.error = friendly_api_error(e, model_name)
                     return result
 
+        if not tool_calls and not result.steps and looks_like_data(clean_text(assistant["content"])):
+            if not must_use_tool:
+                must_use_tool = True      # discard the invented answer (never shown, never kept in history)
+                continue
+            assistant = {"role": "assistant", "content": UNGROUNDED_MESSAGE}
+        must_use_tool = False
         result.history.append(assistant)
         if not tool_calls:
             result.answer = clean_text(assistant["content"]) or "לא התקבלה תשובה מהמודל. נסו לנסח את השאלה מחדש."

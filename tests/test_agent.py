@@ -196,3 +196,29 @@ def test_outside_vendor_waits_for_approval_then_is_recorded(fresh_data):
     assert out["recorded"] is True and out["expense"]["external_vendor"] == "DJ דני" and "בעצמכם" in text
     after = tools.get_budget_status("dj")["categories"][0]
     assert after["spent"] == before["spent"] + 5200 and after["signed_vendor_id"] == "DJ דני"
+
+
+# --- answers that did not come from the data
+
+def test_invented_vendors_are_discarded_and_a_tool_is_forced():
+    invented = "SoundWave (DJ-001), מחיר: 6,500 ₪, דירוג: 4.8 ⭐"
+    client = FakeClient([_completion(invented),
+                         _completion(calls=[("rank_vendors", {"category": "dj", "region": "north"})]),
+                         _completion("הנה האפשרויות מהנתונים, החל מ-6,500 ₪.")])
+    res = agent.run_agent("מחפשים תקליטן", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert [c["tool_choice"] for c in client.calls] == ["auto", "required", "auto"]
+    assert [s["tool"] for s in res.steps] == ["rank_vendors"]
+    assert "SoundWave" not in res.answer and "SoundWave" not in json.dumps(res.history, ensure_ascii=False)
+    assert agent.GROUNDING_NUDGE not in json.dumps(res.history, ensure_ascii=False)
+
+
+def test_repeated_invention_ends_with_an_honest_message():
+    client = FakeClient([_completion("DJ-001 ב-6,500 ₪")] * 2)
+    res = agent.run_agent("מחפשים תקליטן", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.answer == agent.UNGROUNDED_MESSAGE and res.steps == [] and res.requests == 2
+
+
+def test_small_talk_and_questions_need_no_tool():
+    client = FakeClient([_completion("מזל טוב! 💍 כמה אורחים אתם מתכננים?")])
+    res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(client))
+    assert res.requests == 1 and res.answer.startswith("מזל טוב")
