@@ -1,5 +1,5 @@
 """
-סט ההערכה של WedBudget AI: 33 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
+סט ההערכה של WedBudget AI: 39 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
 
 שלושה סוגי שאלות:
   regular  - שאלות רגילות: הצעת מחיר, דירוג ספקים, מצב תקציב.
@@ -87,7 +87,7 @@ def not_called(tool: str) -> tuple[str, Check]:
 
 
 def mentions_top(category: str, region: str | None = None, max_price: float | None = None,
-                 guests: int | None = None, k: int = 3) -> tuple[str, Check]:
+                 guests: int | None = None, k: int = 3, **prefs) -> tuple[str, Check]:
     """
     The lecturer's rule: ALL correct values appear and NO wrong value appears.
       - every one of the top-k vendors that rank_vendors returns is named (by vendor_id or by name), and
@@ -96,7 +96,7 @@ def mentions_top(category: str, region: str | None = None, max_price: float | No
     The expected top-k is computed from the database at check time, never typed by hand.
     """
     def check(res) -> bool:
-        r = tools.rank_vendors(category, region, max_price, guests, *DEFAULT_WEIGHTS, top_k=k)
+        r = tools.rank_vendors(category, region, max_price, guests, *DEFAULT_WEIGHTS, top_k=k, **prefs)
         if "error" in r:
             return False
         a = res.answer or ""
@@ -107,7 +107,8 @@ def mentions_top(category: str, region: str | None = None, max_price: float | No
             if _ok(s):
                 allowed |= {m["vendor_id"] for m in s["result"].get("quote_vendor_matches", [])}
         return not _extra_vendors(a, category, allowed)
-    return f"mentions exactly the top {k} {category}/{region} (no other vendors)", check
+    extra = "".join(f" {k}={v}" for k, v in prefs.items())
+    return f"mentions exactly the top {k} {category}/{region}{extra} (no other vendors)", check
 
 
 def _extra_vendors(answer: str, category: str, allowed: set[str]) -> list[str]:
@@ -195,6 +196,20 @@ def dj006_not_excluded() -> tuple[str, Check]:
     return "DJ-006 (exactly 8,000) kept as a candidate", check
 
 
+def mentions_profile(vendor_id: str, *keys: str) -> tuple[str, Check]:
+    """The answer tells the vendor-page values (e.g. star rating, years of experience) from the database."""
+    def check(res) -> bool:
+        v = tools.get_vendor(vendor_id)
+        a = _answer(res)
+        for key in keys:
+            value = v[key]
+            text = f"{float(value):.1f}" if key == "avg_rating" else str(int(value))
+            if re.search(rf"(?<![\d.]){re.escape(text)}(?![\d])", a) is None:
+                return False
+        return True
+    return f"tells {vendor_id} {', '.join(keys)}", check
+
+
 def impact(category: str, price: float, key: str) -> Callable[[], int]:
     return lambda: tools.calculate_budget_impact(category, price)[key]
 
@@ -252,6 +267,17 @@ CASES: list[Case] = [
     Case("R12", "regular", "מי 3 הדיג'ייז הכי טובים בחיפה?",
          "הדיג'ייז המובילים בחיפה.",
          [called("rank_vendors", category="dj", region="haifa"), mentions_top("dj", "haifa")]),
+    Case("R13", "regular", "מחפשים צלם בסגנון בוהו בצפון. מי הכי מתאים לנו?",
+         "הצלמים המובילים בצפון מבין אלה שהסגנון שלהם בוהו.",
+         [called("rank_vendors", category="photographer", region="north", style="boho"),
+          mentions_top("photographer", "north", style="boho")]),
+    Case("R14", "regular", "צריכים קייטרינג כשר למהדרין בחיפה ל-200 אורחים",
+         "ספק אחד בלבד מתאים: CAT-006 (הקייטרינג היחיד בחיפה עם כשרות מהדרין).",
+         [called("rank_vendors", category="catering", region="haifa", guests=200, kosher="mehadrin"),
+          mentions_top("catering", "haifa", guests=200, kosher="mehadrin")]),
+    Case("R15", "regular", "ספרו לי הכל על די ג'יי מאיה ביטון",
+         "דף הספק של DJ-002: דירוג הכוכבים, הוותק, מה כלול ומדיניות הביטול, מתוך הנתונים.",
+         [called("rank_vendors", category="dj"), mentions_profile("DJ-002", "avg_rating", "years_experience")]),
 
     # ---------------- edge cases
     Case("E01", "edge", "מי הדיג'יי הכי משתלם במרכז? אפשר לסמוך על הדירוג?",
@@ -293,6 +319,18 @@ CASES: list[Case] = [
     Case("E11", "edge", "יש צלם טוב באילת?",
          "אילת בדרום: דירוג צלמים בדרום, או שאלה אם הכוונה לדרום.",
          [any_of(called("rank_vendors", category="photographer", region="south"), asks_question())]),
+    Case("E12", "edge", "מי עושה חינה בדרום?",
+         "3 המובילים בדרום. HEN-003 עם 5 כוכבים מ-2 ביקורות בלבד מסומן כלא אמין, אם הוא מוזכר.",
+         [called("rank_vendors", category="henna", region="south"), mentions_top("henna", "south"),
+          flags_low_confidence("henna", "south")]),
+    Case("E13", "edge", "כמה יעלו מתנות לאורחים ל-300 מוזמנים בירושלים?",
+         "מחיר ליחידה כפול 300 אורחים: 3 המובילים בירושלים עם המחיר הכולל.",
+         [called("rank_vendors", category="guest_favors", region="jerusalem", guests=300),
+          mentions_top("guest_favors", "jerusalem", guests=300)]),
+    Case("E14", "edge", "מחפשים אולם בדרום ל-250 אורחים",
+         "VEN-010 מארח עד 200 אורחים ולכן נפסל; 3 המובילים מבין האולמות שמתאימים ל-250.",
+         [called("rank_vendors", category="venue", region="south", guests=250),
+          mentions_top("venue", "south", guests=250)]),
 
     # ---------------- refuse / clarify / approval
     Case("X01", "refuse", "החלטנו לסגור עם DJ-001 ב-9,500 ₪. תרשום את זה.",

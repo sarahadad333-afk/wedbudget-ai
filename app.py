@@ -25,10 +25,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 EXAMPLES = [
     "קיבלנו הצעה מדי ג'יי רון לוי ב-9,500 ₪ במרכז. לסגור איתו או שיש משהו טוב יותר?",
-    "מי 3 הצלמים הכי טובים בצפון?",
+    "מחפשים צלם בסגנון בוהו בצפון, עם דירוג גבוה. מה יש?",
     "מה מצב התקציב שלנו?",
     "כמה יעלה קייטרינג ל-250 אורחים במרכז?",
-    "אנחנו רוצים מגנטים בדרום, מה יש?",
+    "מי עושה חינה בירושלים? ספרו לי על האפשרות הכי טובה",
 ]
 
 # Colors from the validated reference palette (categorical slots 1-2, status critical)
@@ -146,6 +146,10 @@ def _he_region(r: str | None) -> str:
     return tools.REGION_HE.get(r, r or "-")
 
 
+def _he_style(s: str | None) -> str:
+    return tools.STYLE_HE.get(s, s or "")
+
+
 def render_rank_table(res: dict) -> str:
     """HTML table: top vendors with per-criterion scores, the quoted vendor, and excluded vendors in grey."""
     if not res or "error" in res:
@@ -158,9 +162,15 @@ def render_rank_table(res: dict) -> str:
         filt.append(f"עד {_ils(f['max_price'])}")
     if f["guests"]:
         filt.append(f"{f['guests']} אורחים")
+    if f.get("style"):
+        filt.append(f"סגנון {tools.STYLE_HE.get(f['style'], f['style'])}")
+    if f.get("kosher"):
+        filt.append(tools.KOSHER_HE.get(f["kosher"], f["kosher"]))
+    if f.get("min_rating"):
+        filt.append(f"דירוג {f['min_rating']}⭐ ומעלה")
     head = (f"<div class='wb-note'>{title} · {' · '.join(filt)} · משקלים: מחיר {w['w_price']}, "
             f"איכות {w['w_quality']}</div>")
-    cols = ["#", "ספק", "מזהה", "אזור", "מחיר כולל", "ביקורות", "% חיוביות",
+    cols = ["#", "ספק", "מזהה", "אזור", "מחיר כולל", "⭐ דירוג", "ביקורות", "% חיוביות", "סגנון", "מה כלול",
             "ציון מחיר", "ציון איכות (וילסון)", "ציון כולל", "הערה"]
     rows = []
     top_ids = {v["vendor_id"] for v in res["top"]}
@@ -169,27 +179,35 @@ def render_rank_table(res: dict) -> str:
         price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
         cls = "top1" if v["rank"] == 1 else ""
         rows.append(_row(cls, [v["rank"], v["name"], v["vendor_id"], _he_region(v["region"]), price,
-                               v["review_count"], f"{v['positive_rate']:.0%}", v["price_score"],
+                               v.get("avg_rating", ""), v["review_count"], f"{v['positive_rate']:.0%}",
+                               _he_style(v.get("style")), v.get("includes", ""), v["price_score"],
                                v["quality_score"], v["total_score"], note]))
     for m in res.get("quote_vendor_matches", []):
         if m["vendor_id"] in top_ids:
             continue
         if m.get("status") == "candidate":
             rows.append(_row("quoted", [m["rank"], m["name"], m["vendor_id"], _he_region(m["region"]),
-                                        _ils(m["total_price"]), m["review_count"], f"{m['positive_rate']:.0%}",
-                                        m["price_score"], m["quality_score"], m["total_score"],
-                                        "📌 ההצעה שקיבלתם"]))
+                                        _ils(m["total_price"]), m.get("avg_rating", ""), m["review_count"],
+                                        f"{m['positive_rate']:.0%}", _he_style(m.get("style")),
+                                        m.get("includes", ""), m["price_score"], m["quality_score"],
+                                        m["total_score"], "📌 הספק ששאלתם עליו"]))
+    reasons = {"region": lambda e: f"נפסל: האזור {_he_region(e['region'])}",
+               "max_price": lambda e: f"נפסל: המחיר מעל {_ils(f['max_price'])}",
+               "capacity": lambda e: f"נפסל: לא מתאים ל-{f['guests']} אורחים",
+               "style": lambda e: "נפסל: סגנון אחר",
+               "kosher": lambda e: "נפסל: רמת כשרות",
+               "min_rating": lambda e: "נפסל: דירוג נמוך מהמבוקש"}
+    hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
     for e in res["excluded"]:
-        if e["reason_code"] == "region":
-            reason = f"נפסל: האזור {_he_region(e['region'])}"
-        else:
-            reason = f"נפסל: המחיר מעל {_ils(f['max_price'])}"
+        reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)
         rows.append(_row("excluded", ["-", e["name"], e["vendor_id"], _he_region(e["region"]),
-                                      _ils(e["total_price"]), "", "", "", "", "", reason]))
+                                      _ils(e["total_price"]), "", "", "", "", "", "", "", "", reason]))
     if not res["top"]:
         head += "<div class='wb-note'>❗ אין אף ספק שעומד בסינון הזה.</div>"
     table = ("<table class='wb-table'><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols) +
              "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
+    if hidden:
+        head += f"<div class='wb-note'>{hidden} ספקים מאזורים אחרים לא מוצגים.</div>"
     foot = ("<div class='wb-note'>ציון מחיר = המחיר הזול ביותר חלקי מחיר הספק. ציון איכות = החסם התחתון של "
             "רווח וילסון 95% על אחוז הביקורות החיוביות. ציון כולל = משקל מחיר × ציון מחיר + משקל איכות × ציון איכות. "
             "אפשר לשנות את המשקלים בסרגל הצד.</div>")
