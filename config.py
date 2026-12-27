@@ -14,7 +14,7 @@ Gemini: עברנו ב-20.12.2026 מ-gemini-3.8-flash ל-gemini-3.5-flash-lite, �
 import os
 
 MODELS = {
-    "Gemini Flash-Lite (Google AI Studio)": {
+    "Gemini (Google)": {
         "provider": "gemini",
         "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -28,7 +28,7 @@ MODELS = {
     },
 }
 
-DEFAULT_MODEL = "Gemini Flash-Lite (Google AI Studio)"
+DEFAULT_MODEL = "Gemini (Google)"
 
 # הגבלות לולאת הסוכן
 MAX_STEPS = 6          # כמה פעמים לכל היותר המודל יכול לבקש כלים בשאלה אחת
