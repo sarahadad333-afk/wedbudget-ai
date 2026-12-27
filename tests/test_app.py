@@ -20,3 +20,11 @@ def test_error_is_shown_only_if_the_agent_did_not_recover():
     good = {"tool": "rank_vendors", "result": {"top": []}}
     assert app.tool_error_notes([bad, good]) == ""
     assert "rank_vendors" in app.tool_error_notes([good, bad])
+
+
+def test_combinations_table_shows_totals():
+    html = app.render_rank_table(tools.rank_vendors("venue", "center", guests=250, kosher="regular", style="classic",
+                                                    other_style="minimalist", combine_with=["catering", "dj"],
+                                                    total_budget=105000))
+    assert html.count("שילוב ") == 3 and "98,100" in html and "6,900" in html
+    assert "אין ספק מתאים" in app.render_rank_table(tools.rank_vendors("dj", "south", combine_with=["magnets"]))

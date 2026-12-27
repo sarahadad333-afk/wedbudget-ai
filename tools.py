@@ -7,13 +7,16 @@
 הכלים:
   get_budget_status(category=None)
   rank_vendors(category, region=None, max_price=None, guests=None, w_price=0.5, w_quality=0.5,
-               top_k=3, quote_vendor_name=None, style=None, kosher=None, min_rating=None)
+               top_k=3, quote_vendor_name=None, style=None, kosher=None, min_rating=None, other_style=None,
+               combine_with=None, total_budget=None)
+      <- עם combine_with: 3 שילובים של ספק אחד מכל קטגוריה (למשל אולם + קייטרינג + די ג'יי) מול תקציב כולל.
   calculate_budget_impact(category, price)
   record_expense_decision(category, vendor_id=None, final_price, vendor_name=None)
       <- כותב. רק אחרי לחיצה על "אשר". vendor_id לספק מהמאגר, או vendor_name לספק שהזוג מצא בעצמו.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import os
 import sqlite3
@@ -178,14 +181,14 @@ def _exclusion(v: dict, item: dict, region, max_price, kosher, guests) -> tuple[
     return None
 
 
-def _not_ideal(item: dict, style, min_rating) -> list[str]:
+def _not_ideal(item: dict, styles: list[str], min_rating) -> list[str]:
     """
     What the couple asked for and this vendor does not have, in Hebrew. Style and rating are a matter of taste:
     they never remove a vendor, they only put it after the full matches, with this note.
     """
     notes = []
-    if style and item["style"] not in (style, "not_relevant"):   # a rabbi or a bus has no style
-        notes.append(f"סגנון {STYLE_HE[item['style']]} ולא {STYLE_HE[style]}")
+    if styles and item["style"] not in (*styles, "not_relevant"):   # a rabbi or a bus has no style
+        notes.append(f"סגנון {STYLE_HE[item['style']]} ולא {' או '.join(STYLE_HE[s] for s in styles)}")
     if min_rating is not None and item["avg_rating"] < min_rating:
         notes.append(f"דירוג {item['avg_rating']:g}, מתחת ל-{min_rating:g}")
     return notes
@@ -253,7 +256,97 @@ def get_budget_status(category: str | None = None) -> dict:
 def rank_vendors(category: str, region: str | None = None, max_price: float | None = None,
                  guests: int | None = None, w_price: float = 0.5, w_quality: float = 0.5,
                  top_k: int = 3, quote_vendor_name: str | None = None, style: str | None = None,
-                 kosher: str | None = None, min_rating: float | None = None) -> dict:
+                 kosher: str | None = None, min_rating: float | None = None, other_style: str | None = None,
+                 combine_with: list[str] | None = None, total_budget: float | None = None) -> dict:
+    """One category: the top vendors (_rank_category). With combine_with: the top combinations (_rank_combinations)."""
+    try:
+        if isinstance(combine_with, str):
+            combine_with = [c.strip() for c in combine_with.split(",")]
+        others = [c for c in dict.fromkeys(combine_with or []) if c and c != category]
+        filters = dict(region=region, guests=guests, w_price=w_price, w_quality=w_quality, style=style, kosher=kosher,
+                       min_rating=min_rating, other_style=other_style)
+        if others:
+            return _rank_combinations([category, *others], _or_none(total_budget) or _or_none(max_price), filters)
+        try:
+            top_k = max(1, min(int(top_k), 5))
+        except (TypeError, ValueError):
+            return {"error": "top_k must be an integer"}
+        return _rank_category(category, top_k=top_k, max_price=max_price, quote_vendor_name=quote_vendor_name, **filters)
+    except Exception as e:
+        return {"error": f"rank_vendors failed: {e}"}
+
+
+MAX_COMBINED_CATEGORIES = 4
+
+
+def _rank_combinations(categories: list[str], total_budget, filters: dict) -> dict:
+    """
+    One vendor from each category, for a couple that plans several categories in one budget. Vendors with very few
+    reviews are left out. Order: combinations within the budget first, then fewer "not ideal" vendors, then
+      score = w_price * budget_fit + w_quality * average quality_score,
+    where budget_fit is 1 when the total cost is exactly the budget (the couple wants to use the budget, not to save).
+    """
+    if len(categories) > MAX_COMBINED_CATEGORIES:
+        return {"error": f"combine_with: at most {MAX_COMBINED_CATEGORIES} categories together"}
+    pools, signed, few_reviews = [], [], 0
+    for c in categories:
+        r = _rank_category(c, top_k=10_000, **filters)
+        if "error" in r:
+            return r
+        pool = [{**v, "category": c} for v in r["top"] if not v["low_confidence"]]
+        few_reviews += len(r["top"]) - len(pool)
+        if not pool:
+            return {"categories": categories, "combinations": [], "missing_category": c,
+                    "message": f"No {c} vendor passes the filters, so there is no full combination. Say so and suggest "
+                               "relaxing a filter or ranking the other categories."}
+        pools.append(pool)
+        if _signed_vendor(c):
+            signed.append({"category": c, "signed_vendor": _signed_vendor(c)})
+    if total_budget is None:
+        total_budget = sum(max(0, get_budget_status(c)["categories"][0]["remaining"]) for c in categories)
+        source = "what is left in the couple's budget plan for these categories"
+        if total_budget == 0:
+            return {"error": "Nothing is left in the budget plan for these categories. Ask the couple for total_budget."}
+    else:
+        total_budget, err = _to_number(total_budget, "total_budget")
+        if err:
+            return {"error": err}
+        source = "given by the couple"
+    weights = r["weights"]
+
+    def order(combo: tuple) -> tuple:
+        cost = sum(v["total_price"] for v in combo)
+        fit = min(cost, total_budget) / max(cost, total_budget)
+        quality = sum(v["quality_score"] for v in combo) / len(combo)
+        score = weights["w_price"] * fit + weights["w_quality"] * quality
+        return cost > total_budget, sum("not_ideal" in v for v in combo), -round(score, 9), cost
+
+    best = sorted(itertools.product(*pools), key=lambda combo: (*order(combo), [v["vendor_id"] for v in combo]))[:3]
+    keys = ["category", "vendor_id", "name", "total_price", "price", "price_type", "avg_rating", "review_count", "style",
+            "kosher", "max_guests", "quality_score", "not_ideal", "includes"]
+    combinations = []
+    for i, combo in enumerate(best, start=1):
+        cost = sum(v["total_price"] for v in combo)
+        combinations.append({
+            "rank": i, "total_cost": cost, "over_budget": cost > total_budget,
+            "overrun": round(max(0, cost - total_budget)), "left": round(max(0, total_budget - cost)),
+            "score": round(-order(combo)[2], 3),
+            "vendors": [{k: v[k] for k in keys if k in v} for v in combo]})
+    return {
+        "categories": categories, "total_budget": round(total_budget), "budget_source": source,
+        "filters": r["filters"], "weights": weights, "combinations": combinations,
+        "left_out_few_reviews": few_reviews, "already_signed": signed,
+        "message": "Present every combination in this order: each vendor with its price and rating, then total_cost, and "
+                   "left or overrun exactly as given (do not compute). Next to a vendor with not_ideal say why. "
+                   + ("Say kindly that these categories already have a signed vendor in the couple's budget plan, so "
+                      "another one is an additional expense." if signed else ""),
+    }
+
+
+def _rank_category(category: str, region: str | None = None, max_price: float | None = None,
+                   guests: int | None = None, w_price: float = 0.5, w_quality: float = 0.5,
+                   top_k: int = 3, quote_vendor_name: str | None = None, style: str | None = None,
+                   kosher: str | None = None, min_rating: float | None = None, other_style: str | None = None) -> dict:
     """
     Filter vendors by the must-haves (region, max total price, kosher level, capacity for the number of guests),
     then score them:
@@ -270,6 +363,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
             return {"error": err}
         region, max_price, guests = _or_none(region), _or_none(max_price), _or_none(guests)
         style, kosher, min_rating = _or_none(style), _or_none(kosher), _or_none(min_rating)
+        other_style = _or_none(other_style)
         if region is not None and region not in REGIONS:
             return {"error": f"Unknown region '{region}'. Valid values: {', '.join(REGIONS)}"}
         if max_price is not None:
@@ -281,10 +375,14 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
             if err:
                 return {"error": err}
             guests = int(g)
-        if style is not None and style not in STYLES:
-            return {"error": f"Unknown style '{style}'. Valid values: {', '.join(STYLES)}"}
+        styles = [s for s in (style, other_style) if s is not None]
+        for s in styles:
+            if s not in STYLES:
+                return {"error": f"Unknown style '{s}'. Valid values: {', '.join(STYLES)}"}
         if kosher is not None and kosher not in KOSHER_LEVELS:
             return {"error": f"Unknown kosher level '{kosher}'. Valid values: {', '.join(KOSHER_LEVELS)}"}
+        if kosher is not None and not kosher_relevant(category):
+            kosher = None     # a DJ has no kosher level, so the filter would remove every DJ
         if min_rating is not None:
             min_rating, err = _to_number(min_rating, "min_rating")
             if err:
@@ -293,14 +391,12 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 return {"error": "'min_rating' is a star rating between 1 and 5"}
         try:
             w_price, w_quality = float(w_price), float(w_quality)
-            top_k = int(top_k)
         except (TypeError, ValueError):
-            return {"error": "w_price, w_quality must be numbers and top_k an integer"}
+            return {"error": "w_price and w_quality must be numbers"}
         if w_price < 0 or w_quality < 0 or w_price + w_quality == 0:
             return {"error": "Weights must be non-negative and not both zero"}
         s = w_price + w_quality
         w_price, w_quality = w_price / s, w_quality / s  # weights always sum to 1
-        top_k = max(1, min(top_k, 5))
 
         vendors = _select("SELECT * FROM vendors WHERE category = ? ORDER BY rowid", (category,))
         if any(v["price_type"] == "per_guest" for v in vendors) and guests is None:
@@ -334,7 +430,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 c["_raw_score"] = w_price * cheapest / c["total_price"] + w_quality * lo
                 c["total_score"] = round(c["_raw_score"], 3)
                 c["low_confidence"] = n < LOW_CONFIDENCE_REVIEWS
-                missing = _not_ideal(c, style, min_rating)
+                missing = _not_ideal(c, styles, min_rating)
                 c["match"] = "partial" if missing else "full"
                 if missing:
                     c["not_ideal"] = ", ".join(missing)
@@ -352,7 +448,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
         result: dict = {
             "category": category,
             "filters": {"region": region, "max_price": max_price, "guests": guests, "style": style,
-                        "kosher": kosher, "min_rating": min_rating},
+                        "other_style": other_style, "kosher": kosher, "min_rating": min_rating},
             "weights": {"w_price": round(w_price, 3), "w_quality": round(w_quality, 3)},
             "candidates_count": len(candidates),
             "full_matches_count": sum(c["match"] == "full" for c in candidates),
@@ -537,7 +633,9 @@ TOOL_SCHEMAS = [
                        "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
                        "what couples say), excluded vendors with reasons (excluded_summary "
                        "is ready Hebrew text with the counts: use it, do not count), and low_confidence flags. Use "
-                       "quote_vendor_name to locate a specific vendor.",
+                       "quote_vendor_name to locate a specific vendor. When the couple plans several categories in one "
+                       "budget (for example venue + catering + DJ together), call it ONCE with combine_with and "
+                       "total_budget: it returns the 3 best combinations with their total cost and what is left.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
             "region": {"type": "string", "enum": REGIONS, "description": "Region filter."},
@@ -552,6 +650,12 @@ TOOL_SCHEMAS = [
                       "mediterranean=ים תיכוני."},
             "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
                        "mehadrin=כשר למהדרין. Only for food, venues and events."},
+            "other_style": {"type": "string", "enum": STYLES, "description": "A second style that is also fine, for "
+                            "'classic or minimalist'."},
+            "combine_with": {"type": "array", "items": {"type": "string", "enum": CATEGORIES}, "description": "The other "
+                             "categories to combine with 'category' (up to 3). Kosher applies only to the food."},
+            "total_budget": {"type": "number", "description": "Only with combine_with: the couple's budget in ILS for "
+                             "all these categories together."},
             "min_rating": {"type": "number", "description": "Minimum average star rating (1-5). If the "
                            "couple asks for a high rating without a number, use 4.5 and tell them that you looked for "
                            "4.5 stars or more."},

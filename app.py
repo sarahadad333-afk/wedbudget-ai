@@ -176,10 +176,36 @@ def _he_style(s: str | None) -> str:
     return "-" if s == "not_relevant" else tools.STYLE_HE.get(s, s or "")   # rabbi, transport
 
 
+def render_combinations(res: dict) -> str:
+    """HTML table: one block per combination (e.g. venue + catering + DJ) with its total against the budget."""
+    head = f"<div class='wb-note'><b>שילובים: {' + '.join(map(_he_cat, res['categories']))}</b>"
+    if not res["combinations"]:
+        return head + f" · ❗ אין ספק מתאים בקטגוריה {_he_cat(res['missing_category'])}.</div>"
+    guests = res["filters"]["guests"]
+    head += f" · תקציב כולל {_ils(res['total_budget'])}" + (f" · {guests} אורחים" if guests else "") + "</div>"
+    rows = []
+    for c in res["combinations"]:
+        verdict = f"❗ חריגה של {_ils(c['overrun'])}" if c["over_budget"] else f"✅ נשאר {_ils(c['left'])}"
+        rows.append(_row("top1" if c["rank"] == 1 else "quoted",
+                         [f"שילוב {c['rank']}", "", "", _ils(c["total_cost"]), "", "", "", verdict]))
+        for v in c["vendors"]:
+            price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
+            note = f"לא בדיוק מה שביקשתם: {v['not_ideal']}" if v.get("not_ideal") else ""
+            rows.append(_row("", [_he_cat(v["category"]), v["name"], v["vendor_id"], price, v["avg_rating"],
+                                  v["review_count"], _he_style(v["style"]), note]))
+    cols = ["קטגוריה", "ספק", "מזהה", "מחיר כולל", "⭐ דירוג", "ביקורות", "סגנון", "הערה"]
+    foot = ("<div class='wb-note'>קודם שילובים בתוך התקציב, אחר כך מי שהכי מתאים למה שביקשתם, ואז ציון: משקל מחיר × "
+            "קרבה לתקציב + משקל איכות × ממוצע ציוני האיכות. ספקים עם מעט ביקורות לא נכללים.</div>")
+    return (head + "<table class='wb-table'><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols) +
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>" + foot)
+
+
 def render_rank_table(res: dict) -> str:
     """HTML table: top vendors with per-criterion scores, the quoted vendor, and excluded vendors in grey."""
     if not res or "error" in res:
         return ""
+    if "combinations" in res:
+        return render_combinations(res)
     f = res["filters"]
     w = res["weights"]
     title = f"<b>דירוג ספקים: {_he_cat(res['category'])}</b>"
@@ -189,7 +215,7 @@ def render_rank_table(res: dict) -> str:
     if f["guests"]:
         filt.append(f"{f['guests']} אורחים")
     if f.get("style"):
-        filt.append(f"סגנון {tools.STYLE_HE.get(f['style'], f['style'])}")
+        filt.append("סגנון " + " או ".join(tools.STYLE_HE[s] for s in (f["style"], f.get("other_style")) if s))
     if f.get("kosher"):
         filt.append(tools.KOSHER_HE.get(f["kosher"], f["kosher"]))
     if f.get("min_rating"):

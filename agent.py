@@ -149,13 +149,14 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
     Returns (args, the preferences that were added).
     """
     args, notes = dict(args), []
-    category = args.get("category")
+    others = args.get("combine_with")
+    categories = [args.get("category"), *(others if isinstance(others, list) else [])]
     for k, v in clean_prefs(prefs).items():
         if args.get(k) not in (None, ""):
             continue
-        if k == "kosher" and not tools.kosher_relevant(category):
+        if k == "kosher" and not any(map(tools.kosher_relevant, categories)):
             continue
-        if k == "style" and not tools.style_relevant(category):
+        if k == "style" and (args.get("other_style") or not any(map(tools.style_relevant, categories))):
             continue
         args[k] = v
         notes.append(k)

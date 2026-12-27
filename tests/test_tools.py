@@ -223,3 +223,44 @@ def test_excluded_vendors_are_counted_per_reason():
     r = tools.rank_vendors("dj", "center", max_price=8000)                # DJ-001 costs 9,500
     n = sum(e["reason_code"] == "max_price" for e in r["excluded"])
     assert n >= 1 and r["excluded_summary"] == f"{n} מעל המחיר המקסימלי"
+
+
+def _talia(**extra):
+    return tools.rank_vendors("venue", "center", guests=250, style="classic", other_style="minimalist", kosher="regular",
+                              combine_with=["catering", "dj"], total_budget=105000, **extra)
+
+
+def test_combinations_hand_values():
+    # VEN-018 45,100 + CAT-003 180*250 = 45,000 + DJ-006 8,000 = 98,100, so 6,900 of 105,000 is left
+    r = _talia()
+    assert len(r["combinations"]) == 3
+    first = next(c for c in r["combinations"] if [v["vendor_id"] for v in c["vendors"]] == ["VEN-018", "CAT-003", "DJ-006"])
+    assert (first["total_cost"], first["left"], first["overrun"], first["over_budget"]) == (98100, 6900, 0, False)
+    assert r["already_signed"] == [{"category": "venue", "signed_vendor": "VEN-003"}]
+
+
+def test_combinations_keep_the_must_haves():
+    vendors = [v for c in _talia()["combinations"] for v in c["vendors"]]
+    assert all(v["review_count"] >= tools.LOW_CONFIDENCE_REVIEWS for v in vendors)
+    assert all(v["max_guests"] is None or v["max_guests"] >= 250 for v in vendors)
+    assert all(v["kosher"] in ("regular", "mehadrin", "not_relevant") for v in vendors)
+    assert not any("not_ideal" in v for v in vendors)                     # both styles count as a full match
+
+
+def test_combinations_over_budget_say_by_how_much():
+    r = tools.rank_vendors("venue", "center", guests=250, combine_with=["dj"], total_budget=10000)
+    c = r["combinations"][0]
+    assert c["over_budget"] and c["overrun"] == c["total_cost"] - 10000 and c["left"] == 0
+
+
+def test_combinations_edge_cases():
+    assert tools.rank_vendors("dj", "south", combine_with=["magnets"], total_budget=9000)["missing_category"] == "magnets"
+    assert "missing_guests" in tools.rank_vendors("dj", combine_with=["catering"], total_budget=9000)["error"]
+    assert "error" in tools.rank_vendors("dj", combine_with=["fireworks"], total_budget=9000)
+    assert "error" in tools.rank_vendors("dj", combine_with=["venue"], guests=100, total_budget=-5)
+    assert "error" in tools.rank_vendors("dj", combine_with=["venue", "hair", "makeup", "magnets"], total_budget=9000)
+    assert "combinations" not in tools.rank_vendors("dj", combine_with=[])
+
+
+def test_kosher_does_not_remove_every_dj():
+    assert tools.rank_vendors("dj", "center", kosher="regular")["candidates_count"] == 7
