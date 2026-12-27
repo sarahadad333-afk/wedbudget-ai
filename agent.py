@@ -332,9 +332,9 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
             if name == "rank_vendors" and args is not None and not parse_err:
                 step["model_args"] = model_args      # before the preferences: the app re-applies them on change
             result.steps.append(step)
-            for_model = {k: v for k, v in output.items() if k not in tools.APP_ONLY_KEYS}
             result.history.append({"role": "tool", "tool_call_id": call.id,
-                                   "content": json.dumps(for_model, ensure_ascii=False)})
+                                   "content": json.dumps(tools.for_model(output), ensure_ascii=False,
+                                                         separators=(",", ":"))})
 
     result.answer = ("הסוכן הגיע למספר הצעדים המקסימלי בלי תשובה סופית. "
                      "נסו לשאול שאלה ממוקדת יותר.")

@@ -112,12 +112,13 @@ def mentions_top(category: str, region: str | None = None, max_price: float | No
 
 
 def mentions_combinations(total_budget: float, category: str, combine_with: list[str], **filters) -> tuple[str, Check]:
-    """Every combination that rank_vendors returns: its vendors, its total cost, and no other vendor of these categories."""
+    """Every combination that rank_vendors returns: its vendors, its total cost, and no other vendor of these
+    categories, except one that the couple already signed with (the tool asks the agent to mention it)."""
     def check(res) -> bool:
         r = tools.rank_vendors(category, combine_with=combine_with, total_budget=total_budget, **filters)
         a, text = res.answer or "", _answer(res)
         vendors = [v for c in r["combinations"] for v in c["vendors"]]
-        ids = {v["vendor_id"] for v in vendors}
+        ids = {v["vendor_id"] for v in vendors} | {s["signed_vendor"] for s in r["already_signed"]}
         return (len(r["combinations"]) == 3 and all(v["vendor_id"] in a or v["name"] in a for v in vendors)
                 and all(re.search(rf"(?<!\d){c['total_cost']}(?!\d)", text) for c in r["combinations"])
                 and not any(_extra_vendors(a, c, ids) for c in r["categories"]))

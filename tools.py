@@ -78,6 +78,18 @@ WILSON_Z = 1.96  # 95%
 # parts of the rank_vendors result that only the app's table uses. agent.py does not send them to the model: they cost
 # tokens, and the model read "15 vendors in other regions" as 15 vendors that fit the couple
 APP_ONLY_KEYS = {"other_partial_matches", "excluded_other_regions"}
+
+
+def for_model(result: Any) -> Any:
+    """The tool result as the model gets it: without the app-only parts and without empty or not_relevant fields."""
+    if isinstance(result, list):
+        return [for_model(x) for x in result]
+    if isinstance(result, dict):
+        return {k: for_model(v) for k, v in result.items()
+                if k not in APP_ONLY_KEYS and v is not None and v != "not_relevant"}
+    return result
+
+
 NO_PREFERENCE = {"", "0", "any", "all", "none", "null", "not_relevant"}   # what models write for "doesn't matter"
 SIGNED_STATUSES = {"signed", "approved_by_user"}
 
@@ -282,7 +294,7 @@ MAX_COMBINED_CATEGORIES = 4
 def _rank_combinations(categories: list[str], total_budget, filters: dict) -> dict:
     """
     One vendor from each category, for a couple that plans several categories in one budget. Vendors with very few
-    reviews are left out. Order: combinations within the budget first, then fewer "not ideal" vendors, then
+    reviews are left out, and so is a vendor the couple already signed with (it is already paid from the plan). Order: combinations within the budget first, then fewer "not ideal" vendors, then
       score = w_price * budget_fit + w_quality * average quality_score,
     where budget_fit is 1 when the total cost is exactly the budget (the couple wants to use the budget, not to save).
     """
@@ -293,15 +305,16 @@ def _rank_combinations(categories: list[str], total_budget, filters: dict) -> di
         r = _rank_category(c, top_k=10_000, **filters)
         if "error" in r:
             return r
-        pool = [{**v, "category": c} for v in r["top"] if not v["low_confidence"]]
-        few_reviews += len(r["top"]) - len(pool)
+        signed_vendor = _signed_vendor(c)
+        few_reviews += sum(v["low_confidence"] for v in r["top"])
+        pool = [{**v, "category": c} for v in r["top"] if not v["low_confidence"] and v["vendor_id"] != signed_vendor]
         if not pool:
             return {"categories": categories, "combinations": [], "missing_category": c,
                     "message": f"No {c} vendor passes the filters, so there is no full combination. Say so and suggest "
                                "relaxing a filter or ranking the other categories."}
         pools.append(pool)
-        if _signed_vendor(c):
-            signed.append({"category": c, "signed_vendor": _signed_vendor(c)})
+        if signed_vendor:
+            signed.append({"category": c, "signed_vendor": signed_vendor})
     if total_budget is None:
         total_budget = sum(max(0, get_budget_status(c)["categories"][0]["remaining"]) for c in categories)
         source = "what is left in the couple's budget plan for these categories"
@@ -334,7 +347,7 @@ def _rank_combinations(categories: list[str], total_budget, filters: dict) -> di
             "vendors": [{k: v[k] for k in keys if k in v} for v in combo]})
     return {
         "categories": categories, "total_budget": round(total_budget), "budget_source": source,
-        "filters": r["filters"], "weights": weights, "combinations": combinations,
+        "filters": {**r["filters"], "kosher": filters["kosher"]}, "weights": weights, "combinations": combinations,
         "left_out_few_reviews": few_reviews, "already_signed": signed,
         "message": "Present every combination in this order: each vendor with its price and rating, then total_cost, and "
                    "left or overrun exactly as given (do not compute). Next to a vendor with not_ideal say why. "
@@ -626,16 +639,12 @@ TOOL_SCHEMAS = [
     }},
     {"type": "function", "function": {
         "name": "rank_vendors",
-        "description": "Filter vendors in a category (region, max total price, kosher level, capacity for the guests) "
-                       "and rank them with a fixed score: price score + Wilson lower bound of positive reviews. Style and "
-                       "minimum star rating are preferences: vendors that do not meet them come after the others, with a "
-                       "not_ideal note. Returns the top vendors with their full vendor page (star rating, "
-                       "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
-                       "what couples say), excluded vendors with reasons (excluded_summary "
-                       "is ready Hebrew text with the counts: use it, do not count), and low_confidence flags. Use "
-                       "quote_vendor_name to locate a specific vendor. When the couple plans several categories in one "
-                       "budget (for example venue + catering + DJ together), call it ONCE with combine_with and "
-                       "total_budget: it returns the 3 best combinations with their total cost and what is left.",
+        "description": "Filter vendors in a category (region, max price, kosher, capacity) and rank them by price and "
+                       "reviews. Style and minimum rating are preferences: vendors that do not meet them come last, with "
+                       "a not_ideal note. Returns the top vendors with their full vendor page, low_confidence flags, and "
+                       "excluded vendors with reasons (excluded_summary has the counts in Hebrew: do not count). "
+                       "For several categories in one budget (for example venue + catering + DJ together), call it ONCE "
+                       "with combine_with and total_budget: it returns the 3 best combinations with their total cost.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
             "region": {"type": "string", "enum": REGIONS, "description": "Region filter."},
@@ -650,15 +659,14 @@ TOOL_SCHEMAS = [
                       "mediterranean=ים תיכוני."},
             "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
                        "mehadrin=כשר למהדרין. Only for food, venues and events."},
-            "other_style": {"type": "string", "enum": STYLES, "description": "A second style that is also fine, for "
-                            "'classic or minimalist'."},
-            "combine_with": {"type": "array", "items": {"type": "string", "enum": CATEGORIES}, "description": "The other "
-                             "categories to combine with 'category' (up to 3). Kosher applies only to the food."},
-            "total_budget": {"type": "number", "description": "Only with combine_with: the couple's budget in ILS for "
-                             "all these categories together."},
-            "min_rating": {"type": "number", "description": "Minimum average star rating (1-5). If the "
-                           "couple asks for a high rating without a number, use 4.5 and tell them that you looked for "
-                           "4.5 stars or more."},
+            "other_style": {"type": "string", "enum": STYLES, "description": "The second style when the couple accepts "
+                            "two ('classic or minimalist')."},
+            "combine_with": {"type": "array", "items": {"type": "string"}, "description": "Up to 3 more category codes "
+                             "to combine with 'category'."},
+            "total_budget": {"type": "number", "description": "Only with combine_with: budget in ILS for all of them."},
+            "min_rating": {"type": "number", "description": "Minimum star rating (1-5), only if the couple asks "
+                           "for one. 'High rating' without a number = 4.5: tell them you looked for 4.5 or more. If they "
+                           "only say that ratings matter to them, leave it out."},
         }, "required": ["category"]},
     }},
     {"type": "function", "function": {

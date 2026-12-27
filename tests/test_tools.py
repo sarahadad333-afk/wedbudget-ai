@@ -264,3 +264,16 @@ def test_combinations_edge_cases():
 
 def test_kosher_does_not_remove_every_dj():
     assert tools.rank_vendors("dj", "center", kosher="regular")["candidates_count"] == 7
+
+
+def test_combinations_do_not_offer_the_vendor_that_is_already_signed():
+    r = tools.rank_vendors("venue", "center", guests=250, style="modern", combine_with=["dj"], total_budget=60000)
+    assert r["already_signed"][0]["signed_vendor"] == "VEN-003"           # modern, so it would be first
+    assert "VEN-003" not in {v["vendor_id"] for c in r["combinations"] for v in c["vendors"]}
+
+
+def test_for_model_drops_only_empty_and_app_only_fields():
+    sent = tools.for_model(tools.rank_vendors("dj", "center", style="classic"))
+    first = sent["top"][0]
+    assert not tools.APP_ONLY_KEYS & set(sent) and "kosher" not in first and "max_guests" not in first
+    assert first["vendor_id"] == "DJ-005" and first["low_confidence"] is False and first["total_price"] == 7800
