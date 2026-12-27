@@ -165,7 +165,7 @@ def _he_region(r: str | None) -> str:
 
 
 def _he_style(s: str | None) -> str:
-    return tools.STYLE_HE.get(s, s or "")
+    return "-" if s == "not_relevant" else tools.STYLE_HE.get(s, s or "")   # rabbi, transport
 
 
 def render_rank_table(res: dict) -> str:

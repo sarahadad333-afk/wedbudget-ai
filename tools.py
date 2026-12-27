@@ -143,7 +143,7 @@ def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating
         return "max_price", f"total price {item['total_price']} > max_price {round(max_price)}"
     if guests is not None and item["max_guests"] is not None and guests > item["max_guests"]:
         return "capacity", f"hosts up to {item['max_guests']} guests, fewer than {guests}"
-    if style and v["style"] != style:
+    if style and v["style"] not in (style, "not_relevant"):   # a rabbi or a bus has no style
         return "style", f"style is {v['style']}, not {style}"
     if kosher == "mehadrin" and v["kosher"] != "mehadrin":
         return "kosher", f"kosher level is {v['kosher']}, not mehadrin"
@@ -157,6 +157,11 @@ def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating
 def kosher_relevant(category: str) -> bool:
     """True for categories where kosher matters (food, venues, events); False for DJ, photographer..."""
     return bool(_select("SELECT 1 FROM vendors WHERE category = ? AND kosher != 'not_relevant' LIMIT 1", (category,)))
+
+
+def style_relevant(category: str) -> bool:
+    """False for categories where style says nothing (rabbi, transport)."""
+    return bool(_select("SELECT 1 FROM vendors WHERE category = ? AND style != 'not_relevant' LIMIT 1", (category,)))
 
 
 # ---------------------------------------------------------------- tool 1
