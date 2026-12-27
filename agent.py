@@ -188,6 +188,14 @@ UNGROUNDED_MESSAGE = "לא הצלחתי לבדוק את זה בנתונים של
 _DATA_CLAIM_RE = re.compile(r"\d\s*(?:₪|ש\"ח|ש״ח|שקל)|₪\s*\d|\b[A-Z]{3,}-\d{2,}\b|⭐|דירוג\W{0,6}\d")
 
 
+# Letters that never belong in a Hebrew answer (Arabic, Cyrillic, Chinese, Japanese, Korean): small models sometimes
+# mix them into a word, so the agent asks for the answer once more.
+FOREIGN_NUDGE = ("Your last answer had letters from another alphabet inside Hebrew words. Write the same answer again in "
+                 "correct Hebrew only, with the same vendors and numbers.")
+_FOREIGN_RE = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
+CUT_NOTE = "\n\n(התשובה נקטעה כי היא ארוכה מדי למודל הזה. אפשר לכתוב \"תמשיך\".)"
+
+
 def looks_like_data(text: str | None) -> bool:
     return bool(_DATA_CLAIM_RE.search(text or ""))
 
@@ -259,12 +267,14 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
         result.error = str(e)
         return result
 
-    must_use_tool = False
+    limits = {"max_tokens": MODELS[model_key]["max_tokens"]} if MODELS.get(model_key, {}).get("max_tokens") else {}
+    must_use_tool = rewrite = rewritten = False
     for _ in range(MAX_STEPS):
-        assistant, tool_calls, repairs = None, [], 0
+        assistant, tool_calls, repairs, cut = None, [], 0, False
         while assistant is None:
             nudge = [{"role": "user", "content": GROUNDING_NUDGE}] if must_use_tool else []
             nudge += [{"role": "user", "content": NUDGE}] if repairs else []
+            nudge += [{"role": "user", "content": FOREIGN_NUDGE}] if rewrite else []
             try:
                 response = client.chat.completions.create(
                     model=model_name,
@@ -272,9 +282,10 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                     tools=tools.TOOL_SCHEMAS,
                     tool_choice="required" if must_use_tool else "auto",
                     temperature=TEMPERATURE,
+                    **limits,
                 )
                 result.requests += 1
-                msg = response.choices[0].message
+                msg, cut = response.choices[0].message, response.choices[0].finish_reason == "length"
                 assistant, tool_calls = _assistant_message(msg), list(msg.tool_calls or [])
             except Exception as e:  # provider/network errors -> Hebrew message, details only in the log
                 log.warning("model request failed: %r", e)
@@ -300,7 +311,12 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                 must_use_tool = True      # discard the invented answer (never shown, never kept in history)
                 continue
             assistant = {"role": "assistant", "content": UNGROUNDED_MESSAGE}
-        must_use_tool = False
+        if not tool_calls and not rewritten and _FOREIGN_RE.search(clean_text(assistant["content"])):
+            rewrite = rewritten = True        # once: the garbled answer is not shown and not kept in history
+            continue
+        must_use_tool = rewrite = False
+        if cut and not tool_calls and assistant["content"]:
+            assistant["content"] += CUT_NOTE
         result.history.append(assistant)
         if not tool_calls:
             result.answer = clean_text(assistant["content"]) or "לא התקבלה תשובה מהמודל. נסו לנסח את השאלה מחדש."

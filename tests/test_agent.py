@@ -223,3 +223,28 @@ def test_small_talk_and_questions_need_no_tool():
     client = FakeClient([_completion("מזל טוב! 💍 כמה אורחים אתם מתכננים?")])
     res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(client))
     assert res.requests == 1 and res.answer.startswith("מזל טוב")
+
+
+# ------------------------------------------------------------------ answers that are too long or garbled
+
+def test_only_the_model_with_a_cap_gets_max_tokens():
+    for key, cfg in agent.MODELS.items():
+        client = FakeClient([_completion("שלום")])
+        agent.run_agent("היי", [], key, client_factory=_factory(client))
+        assert client.calls[0].get("max_tokens") == cfg.get("max_tokens")
+
+
+def test_garbled_answer_is_written_again_once():
+    client = FakeClient([_completion("לק러스 הצלם"), _completion("הצלם מעולה")])
+    res = agent.run_agent("היי", [], "Gemini (Google)", client_factory=_factory(client))
+    assert res.answer == "הצלם מעולה" and res.requests == 2
+    assert "러" not in json.dumps(res.history, ensure_ascii=False)
+    client = FakeClient([_completion("צلم"), _completion("צلم")])            # still garbled: show it, no endless loop
+    assert agent.run_agent("היי", [], "Gemini (Google)", client_factory=_factory(client)).requests == 2
+
+
+def test_cut_answer_says_so():
+    cut = _completion("שלושת השילובים")
+    cut.choices[0].finish_reason = "length"
+    res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(FakeClient([cut])))
+    assert res.answer.startswith("שלושת השילובים") and "נקטעה" in res.answer

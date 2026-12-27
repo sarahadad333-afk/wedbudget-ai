@@ -25,6 +25,9 @@ MODELS = {
         "model": os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         "base_url": "https://api.groq.com/openai/v1",
         "api_key_env": "GROQ_API_KEY",
+        # the free key allows 1,000 output tokens per minute. Without a cap Groq guesses the length of the answer
+        # and refuses the request (429) when the guess is higher, even if the answer itself is short
+        "max_tokens": 700,
     },
 }
 

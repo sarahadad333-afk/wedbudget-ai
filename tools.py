@@ -294,7 +294,8 @@ MAX_COMBINED_CATEGORIES = 4
 def _rank_combinations(categories: list[str], total_budget, filters: dict) -> dict:
     """
     One vendor from each category, for a couple that plans several categories in one budget. Vendors with very few
-    reviews are left out, and so is a vendor the couple already signed with (it is already paid from the plan). Order: combinations within the budget first, then fewer "not ideal" vendors, then
+    reviews are left out, and so is a vendor the couple already signed with (it is already in the budget plan).
+    Order: combinations within the budget first, then fewer "not ideal" vendors, then
       score = w_price * budget_fit + w_quality * average quality_score,
     where budget_fit is 1 when the total cost is exactly the budget (the couple wants to use the budget, not to save).
     """
@@ -654,7 +655,8 @@ TOOL_SCHEMAS = [
             "quote_vendor_name": {"type": "string", "description": "Name (or part of it) of a specific vendor: the one "
                                   "the user got a quote from, or the one they want to know everything about. "
                                   "The match comes back with the full vendor page."},
-            "style": {"type": "string", "enum": STYLES, "description": "Style the couple wants: classic=קלאסי, "
+            "style": {"type": "string", "enum": STYLES, "description": "Style the couple wants. If they accept "
+                      "two styles (A או B), give the second one in other_style. classic=קלאסי, "
                       "modern=מודרני, boho=בוהו, rustic=כפרי, luxury=יוקרתי, minimalist=מינימליסטי, "
                       "mediterranean=ים תיכוני."},
             "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
