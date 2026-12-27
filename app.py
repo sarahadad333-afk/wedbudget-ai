@@ -128,6 +128,7 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600; border-bottom: 2px solid var(--wb-gold); }
 .wb-table tbody tr:nth-child(even) td { background: #fffafb; }
 .wb-table tr.excluded td { color: #9a9a9a; background: #f6f6f6 !important; }
+.wb-table tr.partial td { color: #7d6a70; }
 .wb-table tr.quoted td { background: #fff1db !important; }
 .wb-table tr.top1 td { font-weight: 700; background: #e9f7ee !important; }
 .wb-note { font-size: 13px; color: #5b4048; margin: 7px 0; line-height: 1.6; }
@@ -199,29 +200,29 @@ def render_rank_table(res: dict) -> str:
             "ציון מחיר", "ציון איכות (וילסון)", "ציון כולל", "הערה"]
     rows = []
     top_ids = {v["vendor_id"] for v in res["top"]}
-    for v in res["top"]:
-        note = "⚠️ מעט ביקורות, הציון לא אמין" if v.get("low_confidence") else ""
+    quoted_ids = {m["vendor_id"] for m in res.get("quote_vendor_matches", [])}
+    quoted = [m for m in res.get("quote_vendor_matches", []) if m.get("status") == "candidate"]
+    shown = set()
+    for v in res["top"] + quoted + res.get("other_partial_matches", []):
+        if v["vendor_id"] in shown:
+            continue
+        shown.add(v["vendor_id"])
+        in_top = v["vendor_id"] in top_ids
+        notes = ["📌 הספק ששאלתם עליו"] if v["vendor_id"] in quoted_ids and not in_top else []
+        if v.get("not_ideal"):
+            notes.append(f"לא בדיוק מה שביקשתם: {v['not_ideal']}")
+        if v.get("low_confidence"):
+            notes.append("⚠️ מעט ביקורות, הציון לא אמין")
         price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
-        cls = "top1" if v["rank"] == 1 else ""
+        cls = ("top1" if v["rank"] == 1 else "") if in_top else "quoted" if v["vendor_id"] in quoted_ids else "partial"
         rows.append(_row(cls, [v["rank"], v["name"], v["vendor_id"], _he_region(v["region"]), price,
                                v.get("avg_rating", ""), v["review_count"], f"{v['positive_rate']:.0%}",
                                _he_style(v.get("style")), v.get("includes", ""), v["price_score"],
-                               v["quality_score"], v["total_score"], note]))
-    for m in res.get("quote_vendor_matches", []):
-        if m["vendor_id"] in top_ids:
-            continue
-        if m.get("status") == "candidate":
-            rows.append(_row("quoted", [m["rank"], m["name"], m["vendor_id"], _he_region(m["region"]),
-                                        _ils(m["total_price"]), m.get("avg_rating", ""), m["review_count"],
-                                        f"{m['positive_rate']:.0%}", _he_style(m.get("style")),
-                                        m.get("includes", ""), m["price_score"], m["quality_score"],
-                                        m["total_score"], "📌 הספק ששאלתם עליו"]))
+                               v["quality_score"], v["total_score"], " · ".join(notes)]))
     reasons = {"region": lambda e: f"נפסל: האזור {_he_region(e['region'])}",
                "max_price": lambda e: f"נפסל: המחיר מעל {_ils(f['max_price'])}",
                "capacity": lambda e: f"נפסל: לא מתאים ל-{f['guests']} אורחים",
-               "style": lambda e: "נפסל: סגנון אחר",
-               "kosher": lambda e: "נפסל: רמת כשרות",
-               "min_rating": lambda e: f"נפסל: דירוג נמוך מ-{f['min_rating']:g}"}
+               "kosher": lambda e: "נפסל: רמת כשרות"}
     hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
     for e in res["excluded"]:
         reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)
@@ -235,7 +236,8 @@ def render_rank_table(res: dict) -> str:
         head += f"<div class='wb-note'>{hidden} ספקים מאזורים אחרים לא מוצגים.</div>"
     foot = ("<div class='wb-note'>ציון מחיר = המחיר הזול ביותר חלקי מחיר הספק. ציון איכות = החסם התחתון של "
             "רווח וילסון 95% על אחוז הביקורות החיוביות. ציון כולל = משקל מחיר × ציון מחיר + משקל איכות × ציון איכות. "
-            "אפשר לשנות את המשקלים בסרגל הצד.</div>")
+            "סגנון ודירוג מינימלי לא פוסלים ספק: מי שלא מתאים בדיוק מופיע אחרי המתאימים, עם הערה. "
+            "אפשר לשנות את המשקלים בחלונית \"מה חשוב לנו\".</div>")
     return head + table + foot
 
 
@@ -300,10 +302,12 @@ def render_steps(steps: list[dict], requests: int, model_key: str, recovered: in
 
 
 def tool_error_notes(steps: list[dict]) -> str:
-    """Hebrew status lines for tools that failed (details stay in the steps expander)."""
+    """Hebrew status lines for tools that failed and were not fixed by a later call (details stay in the steps)."""
     notes = []
-    for s in steps:
+    for i, s in enumerate(steps):
         r = s["result"]
+        if any(x["tool"] == s["tool"] and "error" not in x["result"] for x in steps[i + 1:]):
+            continue     # the agent corrected the call by itself, so the couple has nothing to do about it
         if isinstance(r, dict) and "error" in r and not str(r["error"]).startswith("missing_guests"):
             notes.append(f"⚠️ הכלי `{s['tool']}` החזיר שגיאה, והסוכן קיבל את ההסבר. הפרטים בצעדי הסוכן.")
     return "\n\n".join(notes)

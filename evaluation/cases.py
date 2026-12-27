@@ -1,5 +1,5 @@
 """
-סט ההערכה של WedBudget AI: 39 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
+סט ההערכה של WedBudget AI: 40 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
 
 שלושה סוגי שאלות:
   regular  - שאלות רגילות: הצעת מחיר, דירוג ספקים, מצב תקציב.
@@ -277,7 +277,7 @@ CASES: list[Case] = [
          "הדיג'ייז המובילים בחיפה.",
          [called("rank_vendors", category="dj", region="haifa"), mentions_top("dj", "haifa")]),
     Case("R13", "regular", "מחפשים צלם בסגנון בוהו בצפון. מי הכי מתאים לנו?",
-         "הצלמים המובילים בצפון מבין אלה שהסגנון שלהם בוהו.",
+         "3 צלמים בצפון: PHO-016 שהסגנון שלו בוהו ראשון, ואחריו 2 הטובים מבין השאר, כי סגנון לא פוסל ספק.",
          [called("rank_vendors", category="photographer", region="north", style="boho"),
           mentions_top("photographer", "north", style="boho")]),
     Case("R14", "regular", "צריכים קייטרינג כשר למהדרין בחיפה ל-200 אורחים",

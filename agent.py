@@ -145,8 +145,8 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
     """
     Fill rank_vendors arguments the model did not give from the couple's preferences.
     What the user asked in the chat wins: an argument the model passed is never overridden.
-    Kosher only applies where it matters (not for a DJ), style too (not for a rabbi or transport). A style preference is relaxed if it would
-    leave fewer than 3 vendors, so the couple still gets 3 options. Returns (args, notes for the model).
+    Kosher only applies where it matters (not for a DJ), style too (not for a rabbi or transport).
+    Returns (args, the preferences that were added).
     """
     args, notes = dict(args), []
     category = args.get("category")
@@ -159,12 +159,6 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
             continue
         args[k] = v
         notes.append(k)
-    if "style" in notes:
-        probe = tools.rank_vendors(**{**args, "top_k": 3})
-        if "error" not in probe and probe["candidates_count"] < 3:
-            args.pop("style")
-            notes.remove("style")
-            notes.append("style_relaxed")
     return args, notes
 
 
@@ -176,8 +170,7 @@ def prefs_text(prefs: dict) -> str:
     return ("\n\nCOUPLE PREFERENCES (set by the couple in the app): " + lines + ".\n"
             "The app adds them to rank_vendors automatically (kosher only where relevant). Do not ask about them again. "
             "If the user asks for something different in the chat, pass it explicitly: it wins. If a tool result has "
-            "'preferences_applied', mention briefly that the list follows their preferences; if it has "
-            "'style_relaxed', say that too few vendors matched their style, so you show all styles.")
+            "'preferences_applied', mention briefly that the list follows their preferences.")
 
 
 # ------------------------------------------------------------------ recovering from malformed tool calls
@@ -333,17 +326,14 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                     args["w_price"], args["w_quality"] = weights  # weights come from the UI slider
                 output = tools.run_tool(name, args)
                 if notes and isinstance(output, dict) and "error" not in output:
-                    applied = [n for n in notes if n != "style_relaxed"]
-                    if applied:
-                        output["preferences_applied"] = applied
-                    if "style_relaxed" in notes:
-                        output["style_relaxed"] = True
+                    output["preferences_applied"] = notes
             step = {"tool": name, "args": args if args is not None else call.function.arguments, "result": output}
             if name == "rank_vendors" and args is not None and not parse_err:
                 step["model_args"] = model_args      # before the preferences: the app re-applies them on change
             result.steps.append(step)
+            for_model = {k: v for k, v in output.items() if k not in tools.APP_ONLY_KEYS}
             result.history.append({"role": "tool", "tool_call_id": call.id,
-                                   "content": json.dumps(output, ensure_ascii=False)})
+                                   "content": json.dumps(for_model, ensure_ascii=False)})
 
     result.answer = ("הסוכן הגיע למספר הצעדים המקסימלי בלי תשובה סופית. "
                      "נסו לשאול שאלה ממוקדת יותר.")

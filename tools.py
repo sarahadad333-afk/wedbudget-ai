@@ -72,6 +72,10 @@ CANCELLATION_HE = {"flexible": "גמישה (החזר מלא עד חודש לפנ
 
 LOW_CONFIDENCE_REVIEWS = 10
 WILSON_Z = 1.96  # 95%
+# parts of the rank_vendors result that only the app's table uses. agent.py does not send them to the model: they cost
+# tokens, and the model read "15 vendors in other regions" as 15 vendors that fit the couple
+APP_ONLY_KEYS = {"other_partial_matches", "excluded_other_regions"}
+NO_PREFERENCE = {"", "0", "any", "all", "none", "null", "not_relevant"}   # what models write for "doesn't matter"
 SIGNED_STATUSES = {"signed", "approved_by_user"}
 
 
@@ -105,6 +109,11 @@ def _to_number(value: Any, field: str) -> tuple[float | None, str | None]:
     if math.isnan(x) or x <= 0:
         return None, f"'{field}' must be a positive number, got {value!r}"
     return x, None
+
+
+def _or_none(value: Any) -> Any:
+    """0, "" or "any" in an optional filter means "no preference". Models send these instead of leaving it out."""
+    return None if value == 0 or str(value).strip().lower() in NO_PREFERENCE else value
 
 
 def wilson_interval(successes: int, n: int, z: float = WILSON_Z) -> tuple[float, float]:
@@ -154,29 +163,38 @@ def _profile(v: dict) -> dict:
     }
 
 
-def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating, guests) -> tuple[str, str] | None:
-    """The first filter this vendor fails, as (reason_code, reason), or None if it is a candidate."""
+def _exclusion(v: dict, item: dict, region, max_price, kosher, guests) -> tuple[str, str] | None:
+    """The first must-have filter this vendor fails, as (reason_code, reason), or None if it can be offered."""
     if region and v["region"] != region:
         return "region", f"region is {v['region']}, not {region}"
     if max_price is not None and item["total_price"] > max_price:
         return "max_price", f"total price {item['total_price']} > max_price {round(max_price)}"
     if guests is not None and item["max_guests"] is not None and guests > item["max_guests"]:
         return "capacity", f"hosts up to {item['max_guests']} guests, fewer than {guests}"
-    if style and v["style"] not in (style, "not_relevant"):   # a rabbi or a bus has no style
-        return "style", f"style is {v['style']}, not {style}"
     if kosher == "mehadrin" and v["kosher"] != "mehadrin":
         return "kosher", f"kosher level is {v['kosher']}, not mehadrin"
     if kosher == "regular" and v["kosher"] not in ("regular", "mehadrin"):
         return "kosher", f"kosher level is {v['kosher']}"
-    if min_rating is not None and item["avg_rating"] < min_rating:
-        return "min_rating", f"rating {item['avg_rating']} < {min_rating}"
     return None
 
 
-def _excluded_summary(excluded: list[dict], min_rating) -> str:
+def _not_ideal(item: dict, style, min_rating) -> list[str]:
+    """
+    What the couple asked for and this vendor does not have, in Hebrew. Style and rating are a matter of taste:
+    they never remove a vendor, they only put it after the full matches, with this note.
+    """
+    notes = []
+    if style and item["style"] not in (style, "not_relevant"):   # a rabbi or a bus has no style
+        notes.append(f"סגנון {STYLE_HE[item['style']]} ולא {STYLE_HE[style]}")
+    if min_rating is not None and item["avg_rating"] < min_rating:
+        notes.append(f"דירוג {item['avg_rating']:g}, מתחת ל-{min_rating:g}")
+    return notes
+
+
+def _excluded_summary(excluded: list[dict]) -> str:
     """Ready Hebrew text with the number of excluded vendors per reason, so the model does not count by itself."""
-    texts = {"max_price": "מעל המחיר המקסימלי", "capacity": "בקיבולת קטנה ממספר האורחים", "style": "בסגנון אחר",
-             "kosher": "ברמת כשרות אחרת", "min_rating": f"עם דירוג נמוך מ-{min_rating:g}" if min_rating else ""}
+    texts = {"max_price": "מעל המחיר המקסימלי", "capacity": "בקיבולת קטנה ממספר האורחים",
+             "kosher": "ברמת כשרות אחרת"}
     codes = [e["reason_code"] for e in excluded]
     return ", ".join(f"{codes.count(c)} {text}" for c, text in texts.items() if c in codes)
 
@@ -237,17 +255,21 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                  top_k: int = 3, quote_vendor_name: str | None = None, style: str | None = None,
                  kosher: str | None = None, min_rating: float | None = None) -> dict:
     """
-    Filter vendors (region, max total price, style, kosher level, minimum star rating, capacity for the
-    number of guests), then score them:
-      price_score   = cheapest candidate total price / vendor total price   (cheapest = 1)
+    Filter vendors by the must-haves (region, max total price, kosher level, capacity for the number of guests),
+    then score them:
+      price_score   = cheapest remaining total price / vendor total price   (cheapest = 1)
       quality_score = Wilson 95% lower bound of positive_reviews / review_count
       total_score   = w_price * price_score + w_quality * quality_score
     Ties: more reviews first, then vendor_id.
+    Style and minimum star rating are preferences: vendors that meet them come first, and the best of the others
+    complete the top list with a "not_ideal" note, so the couple always gets top_k options when they exist.
     """
     try:
         err = _check_category(category)
         if err:
             return {"error": err}
+        region, max_price, guests = _or_none(region), _or_none(max_price), _or_none(guests)
+        style, kosher, min_rating = _or_none(style), _or_none(kosher), _or_none(min_rating)
         if region is not None and region not in REGIONS:
             return {"error": f"Unknown region '{region}'. Valid values: {', '.join(REGIONS)}"}
         if max_price is not None:
@@ -295,7 +317,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 "review_count": int(v["review_count"]), "positive_reviews": int(v["positive_reviews"]),
                 "package_desc": v["package_desc"], **_profile(v),
             }
-            reason = _exclusion(v, item, region, max_price, style, kosher, min_rating, guests)
+            reason = _exclusion(v, item, region, max_price, kosher, guests)
             if reason:
                 excluded.append({**item, "reason_code": reason[0], "reason": reason[1]})
             else:
@@ -312,12 +334,17 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                 c["_raw_score"] = w_price * cheapest / c["total_price"] + w_quality * lo
                 c["total_score"] = round(c["_raw_score"], 3)
                 c["low_confidence"] = n < LOW_CONFIDENCE_REVIEWS
-            candidates.sort(key=lambda c: (-round(c["_raw_score"], 9), -c["review_count"], c["vendor_id"]))
+                missing = _not_ideal(c, style, min_rating)
+                c["match"] = "partial" if missing else "full"
+                if missing:
+                    c["not_ideal"] = ", ".join(missing)
+                c["_missing"] = len(missing)
+            candidates.sort(key=lambda c: (c["_missing"], -round(c["_raw_score"], 9), -c["review_count"], c["vendor_id"]))
             for i, c in enumerate(candidates, start=1):
                 c["rank"] = i
 
         def compact(c: dict) -> dict:
-            keys = ["rank", "vendor_id", "name", "region", "price", "price_type", "total_price",
+            keys = ["rank", "match", "not_ideal", "vendor_id", "name", "region", "price", "price_type", "total_price",
                     "review_count", "positive_rate", "price_score", "quality_score", "total_score",
                     "low_confidence", "package_desc", *PROFILE_KEYS]
             return {k: c[k] for k in keys if k in c}
@@ -328,6 +355,7 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                         "kosher": kosher, "min_rating": min_rating},
             "weights": {"w_price": round(w_price, 3), "w_quality": round(w_quality, 3)},
             "candidates_count": len(candidates),
+            "full_matches_count": sum(c["match"] == "full" for c in candidates),
             "top": [compact(c) for c in candidates[:top_k]],
             # vendors from other regions are only counted: listing them all would make every request much
             # longer (the free tiers limit tokens per minute) and they are not relevant to the couple
@@ -337,20 +365,15 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                          for e in excluded if e["reason_code"] != "region"],
         }
         if result["excluded"]:
-            result["excluded_summary"] = _excluded_summary(excluded, min_rating)
+            result["excluded_summary"] = _excluded_summary(excluded)
         if not candidates:
             result["message"] = "No vendors match these filters."
-            below = [e for e in excluded if e["reason_code"] == "min_rating"]   # failed only the minimum rating
-            if below:
-                below.sort(key=lambda e: (-e["avg_rating"], -e["review_count"], e["vendor_id"]))
-                result["closest_below_min_rating"] = [
-                    {**{k: e[k] for k in ("vendor_id", "name", "region", "total_price", "review_count", *PROFILE_KEYS)},
-                     "low_confidence": e["review_count"] < LOW_CONFIDENCE_REVIEWS}
-                    for e in below[:top_k]]
-                result["message"] = (
-                    f"No vendor that fits the other filters has a rating of {min_rating:g} or more. Tell the couple that "
-                    f"you looked for {min_rating:g} stars or more and nobody met it, then offer closest_below_min_rating "
-                    "with their real ratings. Do not say that you lowered a rating requirement.")
+        elif result["top"][-1]["match"] == "partial":
+            result["message"] = (
+                f"{result['full_matches_count']} vendors have everything the couple asked for. The vendors with "
+                "match='partial' complete the list: present every vendor in 'top', and next to each partial one say why "
+                "it is not ideal (its not_ideal text). Do not say that you changed or lowered a requirement.")
+        result["other_partial_matches"] = [compact(c) for c in candidates[top_k:] if c["match"] == "partial"]
 
         if quote_vendor_name:
             q = _normalize_name(quote_vendor_name)
@@ -507,9 +530,10 @@ TOOL_SCHEMAS = [
     }},
     {"type": "function", "function": {
         "name": "rank_vendors",
-        "description": "Filter vendors in a category (region, max total price, style, kosher level, minimum star "
-                       "rating, capacity for the guests) and rank them with a fixed score: price score + Wilson lower "
-                       "bound of positive reviews. Returns the top vendors with their full vendor page (star rating, "
+        "description": "Filter vendors in a category (region, max total price, kosher level, capacity for the guests) "
+                       "and rank them with a fixed score: price score + Wilson lower bound of positive reviews. Style and "
+                       "minimum star rating are preferences: vendors that do not meet them come after the others, with a "
+                       "not_ideal note. Returns the top vendors with their full vendor page (star rating, "
                        "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
                        "what couples say), excluded vendors with reasons (excluded_summary "
                        "is ready Hebrew text with the counts: use it, do not count), and low_confidence flags. Use "

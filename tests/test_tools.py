@@ -1,4 +1,6 @@
 """בדיקות לכלים: מריצים בלי מפתח API.   python -m pytest -q"""
+import pytest
+
 import tools
 
 
@@ -107,16 +109,41 @@ def test_capacity_excludes_small_venue_for_many_guests():
     assert "CAT-005" not in {e["vendor_id"] for e in r["excluded"]}       # exactly 200 is allowed
 
 
-def test_style_filter_keeps_only_that_style():
-    r = tools.rank_vendors("photographer", "north", style="boho", top_k=5)
-    assert r["top"] and all(t["style"] == "boho" for t in r["top"])
-    assert all(e["reason_code"] == "style" for e in r["excluded"])
+def test_other_styles_complete_the_top_3_with_a_note():
+    # one classic DJ in the center (DJ-005); without a style the order is DJ-002, DJ-005, DJ-006
+    r = tools.rank_vendors("dj", "center", style="classic")
+    assert [(t["vendor_id"], t["match"], t.get("not_ideal")) for t in r["top"]] == [
+        ("DJ-005", "full", None),
+        ("DJ-002", "partial", "סגנון כפרי ולא קלאסי"),
+        ("DJ-006", "partial", "סגנון מינימליסטי ולא קלאסי")]
+    assert r["full_matches_count"] == 1 and "match='partial'" in r["message"]
+    assert r["excluded"] == []                                            # style never disqualifies
 
 
-def test_min_rating_filter():
+def test_preferences_do_not_change_scores():
+    plain = {t["vendor_id"]: t["total_score"] for t in tools.rank_vendors("dj", "center", top_k=5)["top"]}
+    styled = {t["vendor_id"]: t["total_score"] for t in tools.rank_vendors("dj", "center", style="classic", top_k=5)["top"]}
+    assert all(plain[k] == styled[k] for k in plain.keys() & styled.keys())
+
+
+def test_min_rating_puts_lower_rated_vendors_last():
     r = tools.rank_vendors("dj", "center", min_rating=4.5, top_k=5)
-    assert all(t["avg_rating"] >= 4.5 for t in r["top"])
-    assert "DJ-004" in {e["vendor_id"] for e in r["excluded"]}           # 33% positive -> low stars
+    rated = [t["avg_rating"] >= 4.5 for t in r["top"]]
+    assert rated == sorted(rated, reverse=True) and any(rated)
+    assert all("4.5" in t["not_ideal"] for t in r["top"] if t["avg_rating"] < 4.5)
+
+
+def test_must_haves_still_exclude():
+    # the only mehadrin caterer in Haifa: nobody completes the list, because kosher is not a matter of taste
+    r = tools.rank_vendors("catering", "haifa", guests=200, kosher="mehadrin", style="boho", min_rating=5)
+    assert [t["vendor_id"] for t in r["top"]] == ["CAT-006"]
+
+
+@pytest.mark.parametrize("nothing", [0, "0", "", "any", "none", None])
+def test_no_preference_values_are_ignored(nothing):
+    r = tools.rank_vendors("photographer", "north", max_price=nothing, guests=nothing, style=nothing,
+                           kosher=nothing, min_rating=nothing)
+    assert r == tools.rank_vendors("photographer", "north")
 
 
 def test_perfect_rating_with_two_reviews_is_low_confidence():
@@ -184,16 +211,15 @@ def test_planner_and_dress_prices_differ():
     assert med("wedding_planner") != med("bridal_dress")
 
 
-def test_no_vendor_with_a_high_rating_offers_the_closest_one():
-    # north + boho has one photographer, rated 4.2; the 3 others in the north have another style
+def test_boho_photographer_with_a_high_rating_gets_three_options():
+    # north has 4 photographers; the only boho one is rated 4.2, so nobody has both
     r = tools.rank_vendors("photographer", "north", style="boho", min_rating=4.5)
-    assert r["top"] == []
-    assert [(v["vendor_id"], v["avg_rating"]) for v in r["closest_below_min_rating"]] == [("PHO-016", 4.2)]
-    assert "4.5" in r["message"]
-    assert r["excluded_summary"] == "3 בסגנון אחר, 1 עם דירוג נמוך מ-4.5"
+    assert r["full_matches_count"] == 0 and len(r["top"]) == 3
+    assert all(t["match"] == "partial" and t["not_ideal"] for t in r["top"])
+    assert {t["vendor_id"]: t["not_ideal"] for t in r["top"]}["PHO-016"] == "דירוג 4.2, מתחת ל-4.5"
 
 
-def test_closest_below_min_rating_only_when_nobody_matches():
-    r = tools.rank_vendors("photographer", "north", min_rating=4.5)
-    assert r["top"] and "closest_below_min_rating" not in r
-    assert "excluded_summary" not in tools.rank_vendors("photographer", "north")
+def test_excluded_vendors_are_counted_per_reason():
+    r = tools.rank_vendors("dj", "center", max_price=8000)                # DJ-001 costs 9,500
+    n = sum(e["reason_code"] == "max_price" for e in r["excluded"])
+    assert n >= 1 and r["excluded_summary"] == f"{n} מעל המחיר המקסימלי"

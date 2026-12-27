@@ -90,7 +90,7 @@ def test_budget_impact_hand_values():
 def test_bad_prices_return_error(bad):
     assert "error" in tools.calculate_budget_impact("dj", bad)
     assert "error" in tools.record_expense_decision("dj", "DJ-002", bad)
-    assert "error" in tools.rank_vendors("dj", max_price=bad) or bad is None
+    assert "error" in tools.rank_vendors("dj", max_price=bad) or bad in (None, 0)   # 0 = no price limit
 
 
 def test_bad_weights_return_error():
