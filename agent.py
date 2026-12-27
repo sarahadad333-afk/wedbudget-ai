@@ -145,7 +145,7 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
     """
     Fill rank_vendors arguments the model did not give from the couple's preferences.
     What the user asked in the chat wins: an argument the model passed is never overridden.
-    Kosher only applies where it matters (not for a DJ). A style preference is relaxed if it would
+    Kosher only applies where it matters (not for a DJ), style too (not for a rabbi or transport). A style preference is relaxed if it would
     leave fewer than 3 vendors, so the couple still gets 3 options. Returns (args, notes for the model).
     """
     args, notes = dict(args), []
@@ -154,6 +154,8 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
         if args.get(k) not in (None, ""):
             continue
         if k == "kosher" and not tools.kosher_relevant(category):
+            continue
+        if k == "style" and not tools.style_relevant(category):
             continue
         args[k] = v
         notes.append(k)

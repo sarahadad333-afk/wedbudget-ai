@@ -142,3 +142,43 @@ def test_bad_preferences_return_error():
     assert "error" in tools.rank_vendors("dj", min_rating=6)
     assert "error" in tools.rank_vendors("dj", min_rating="abc")
     assert "error" in tools.rank_vendors("dj", min_rating=float("nan"))
+
+
+# data consistency (review of 27.12.2026)
+def _vendors():
+    import csv
+    from pathlib import Path
+    with (Path(__file__).resolve().parent.parent / "data" / "vendors_market.csv").open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def test_vendor_names_are_unique_across_categories():
+    names = [v["name"] for v in _vendors()]
+    assert len(names) == len(set(names))
+
+
+def test_highlights_are_gender_neutral():
+    assert not [v["vendor_id"] for v in _vendors() if any(w in v["highlight"] for w in ("הוא ", "איתו", "יודע "))]
+
+
+def test_style_is_not_relevant_for_rabbi_and_transport_and_cheap_dj_is_not_luxury():
+    vs = {v["vendor_id"]: v for v in _vendors()}
+    assert all(v["style"] == "not_relevant" for v in vs.values() if v["category"] in ("rabbi", "transport"))
+    assert vs["DJ-004"]["style"] != "luxury"
+    # a style filter does not throw away every rabbi
+    assert tools.rank_vendors("rabbi", "center", style="boho")["candidates_count"] == \
+        tools.rank_vendors("rabbi", "center")["candidates_count"]
+
+
+def test_capacity_matches_the_package_text():
+    for v in _vendors():
+        if v["category"] == "transport":
+            assert v["max_guests"] == ""                   # the price is for one bus, not for all guests
+        if v["category"] == "catering" and v["price_type"] == "fixed":
+            assert int(v["max_guests"]) >= 250             # "חבילה ל-250 אורחים"
+
+
+def test_planner_and_dress_prices_differ():
+    import statistics
+    med = lambda c: statistics.median(float(v["price"]) for v in _vendors() if v["category"] == c)
+    assert med("wedding_planner") != med("bridal_dress")

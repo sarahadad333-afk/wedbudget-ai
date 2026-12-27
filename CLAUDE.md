@@ -38,7 +38,7 @@ budget_plan(category PK, planned_amount INTEGER >0)
 vendors(vendor_id PK, name, category FK, region IN (north,haifa,center,jerusalem,south), price REAL >0,
         price_type IN (fixed,per_guest), review_count INTEGER >=0, positive_reviews INTEGER 0..review_count, package_desc,
         avg_rating REAL 1..5, years_experience INTEGER >=0,
-        style IN (classic,modern,boho,rustic,luxury,minimalist,mediterranean),
+        style IN (classic,modern,boho,rustic,luxury,minimalist,mediterranean,not_relevant),   -- not_relevant: rabbi, transport
         kosher IN (none,regular,mehadrin,not_relevant), max_guests INTEGER >0 or NULL, deposit_pct INTEGER 0..100,
         cancellation IN (flexible,moderate,strict), includes, highlight)
 expenses(expense_id PK, category FK, vendor_id FK or NULL, external_vendor TEXT or NULL (exactly one of the two),

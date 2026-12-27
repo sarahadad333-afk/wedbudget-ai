@@ -33,6 +33,15 @@
   9. כשרות: בחיפה יש ספק קייטרינג אחד בלבד בכשרות מהדרין (CAT-006), כדי לבדוק סינון kosher.
  10. קיבולת: לחלק מספקי הקייטרינג והאולמות יש max_guests קטן מ-250, אז עם guests=250 הם נפסלים
      בסיבה capacity (ולא נעלמים בשקט).
+
+תיקוני עקביות (בעקבות בדיקת נתונים של טליה, 27.12.2026). כל תיקון שומר על אותן קריאות ל-rng, כך ששאר הנתונים לא זזים:
+  - "מה אומרים עליו" (highlight) כתוב בלשון ניטרלית, כי יש גם ספקיות (למשל DJ-002 "די ג'יי מאיה ביטון").
+  - סגנון (style) לא רלוונטי לרב / עורך טקס ולהסעות: not_relevant, כמו בכשרות.
+  - DJ-004 "דיג'יי בזול" (הזול בקטגוריה) מסומן minimalist ולא luxury.
+  - למפיקות אירועים קידומות שם אחרות מאשר לצלמי וידאו, כדי שאין שם ספק שחוזר בשתי קטגוריות.
+  - הסעות: הקיבולת היא של אוטובוס אחד (50 מקומות), כמו במה שכלול, ולא של כל האורחים, אז אין להן max_guests.
+  - חבילת קייטרינג במחיר קבוע ("חבילה ל-250 אורחים", CAT-002 ו-CAT-007) מארחת עד 250 אורחים.
+  - מחיר טיפוסי למפיקת אירועים 11,000 (לא 9,000), כך שטווח המחירים שלה לא זהה לשמלות כלה.
 """
 from __future__ import annotations
 
@@ -74,7 +83,7 @@ NEW_CATEGORIES = {
     "lighting_decor":  (7000,  "DEC", 6000,  "fixed"),      # עיצוב מיוחד, תאורה וקישוטים
     "transport":       (3500,  "TRN", 3000,  "fixed"),      # הסעות לאורחים
     "bridal_suite":    (2500,  "STE", 2000,  "fixed"),      # סוויטת כלולות
-    "wedding_planner": (10000, "PLN", 9000,  "fixed"),      # מפיקת אירועים
+    "wedding_planner": (10000, "PLN", 11000, "fixed"),      # מפיקת אירועים
     "rabbi":           (1800,  "RAB", 1500,  "fixed"),      # רב / עורך טקס
     "bachelorette":    (4000,  "BCH", 3500,  "fixed"),      # מסיבת רווקות
 }
@@ -101,7 +110,7 @@ NAME_PREFIX = {
     "lighting_decor": ["עיצוב", "תאורת", "קישוטי"],
     "transport": ["הסעות", "אוטובוסי", "תחבורת"],
     "bridal_suite": ["סוויטת", "מלון", "בוטיק"],
-    "wedding_planner": ["הפקות", "מפיקת אירועים", "סטודיו הפקה"],
+    "wedding_planner": ["ליווי חתונות", "מפיקת אירועים", "סטודיו הפקה"],   # not "הפקות": videographers use it
     "rabbi": ["הרב", "עורך הטקס", "הרבנית"],
     "bachelorette": ["רווקות", "מסיבות", "סדנאות"],
 }
@@ -144,6 +153,11 @@ STYLES = ["classic", "modern", "boho", "rustic", "luxury", "minimalist", "medite
 KOSHER_CATEGORIES = {"venue", "catering", "cake_desserts", "bar", "engagement", "henna"}
 CAPACITY_CATEGORIES = {"venue": (180, 900), "catering": (150, 1000), "bar": (150, 800),
                        "transport": (50, 400), "engagement": (60, 300), "henna": (80, 400)}
+# transport keeps its rng draw (so later vendors do not change) but has no max_guests: the price is for one bus
+NO_CAPACITY_FIELD = {"transport"}
+# style says nothing about a rabbi or a bus: not_relevant (the rng draw is kept, see above)
+NO_STYLE_CATEGORIES = {"rabbi", "transport"}
+FIXED_CATERING_PACKAGE_GUESTS = 250
 CANCELLATION = ["flexible", "moderate", "strict"]
 
 INCLUDES = {
@@ -175,13 +189,14 @@ INCLUDES = {
 }
 
 HIGHLIGHTS = {
-    "default": ["הכלות מספרות שהוא סבלני ומקשיב", "מגיע בזמן ועומד במה שסוכם", "יחס אישי וחם",
-                "מקצועי מאוד, בלי הפתעות במחיר", "גמיש בתאריכים ובתשלומים", "מחזיר תשובות מהר",
-                "מומלץ מאוד על ידי זוגות שעבדו איתו", "שירות טוב, אבל לפעמים קשה להשיג אותו בטלפון"],
+    # neutral wording (no "הוא"), so it fits a woman, a man or a company; same number of items as before
+    "default": ["הכלות מספרות על יחס סבלני וקשוב", "הגעה בזמן ועמידה במה שסוכם", "יחס אישי וחם",
+                "מקצועיות גבוהה, בלי הפתעות במחיר", "גמישות בתאריכים ובתשלומים", "תשובות מהירות להודעות",
+                "המלצות חמות מזוגות שעבדו איתם", "שירות טוב, אבל לפעמים קשה להשיג בטלפון"],
     "catering": ["האוכל היה טעים והאורחים דיברו עליו", "מנות נדיבות", "קבלת הפנים הייתה מדהימה"],
     "venue": ["הגן מהמם בשקיעה", "המקום נקי ומטופח", "צוות האולם נעים ועוזר"],
-    "photographer": ["תמונות טבעיות ומרגשות", "יודע לתפוס רגעים בלי להפריע", "האלבום יצא מושלם"],
-    "bridal_dress": ["השמלה ישבה בול", "המעצבת מקשיבה לכלה", "תיקונים מהירים לפני החתונה"],
+    "photographer": ["תמונות טבעיות ומרגשות", "תופסים רגעים בלי להפריע", "האלבום יצא מושלם"],
+    "bridal_dress": ["השמלה ישבה בול", "הקשבה אמיתית לכלה", "תיקונים מהירים לפני החתונה"],
     "henna": ["אווירה שמחה ואותנטית", "התלבושות יפות מאוד", "הלהקה הרימה את כולם"],
     "cake_desserts": ["העוגה הייתה טעימה ויפה", "שולחן הקינוחים נגמר תוך דקות"],
 }
@@ -296,6 +311,8 @@ def add_profiles(vendors: list[dict]) -> None:
         v["avg_rating"] = round(min(5.0, max(1.0, stars)), 1) if n >= 3 else (5.0 if pos == n and n else 3.0)
         v["years_experience"] = rng.randint(1, 25)
         v["style"] = rng.choice(STYLES)
+        if cat in NO_STYLE_CATEGORIES:
+            v["style"] = "not_relevant"
         if cat in KOSHER_CATEGORIES:
             v["kosher"] = rng.choices(["none", "regular", "mehadrin"], weights=[2, 5, 2])[0]
         else:
@@ -303,6 +320,10 @@ def add_profiles(vendors: list[dict]) -> None:
         if cat in CAPACITY_CATEGORIES:
             lo, hi = CAPACITY_CATEGORIES[cat]
             v["max_guests"] = _round_to(rng.uniform(lo, hi), 10)
+            if cat in NO_CAPACITY_FIELD:
+                v["max_guests"] = ""
+            elif cat == "catering" and v["price_type"] == "fixed":   # "חבילה ל-250 אורחים"
+                v["max_guests"] = FIXED_CATERING_PACKAGE_GUESTS
         else:
             v["max_guests"] = ""
         v["deposit_pct"] = rng.choice([10, 15, 20, 25, 30, 40, 50])
@@ -322,6 +343,8 @@ def add_profiles(vendors: list[dict]) -> None:
     for vid in ("CAT-005", "VEN-010"):
         if vid in by_id:
             by_id[vid]["max_guests"] = 200
+    # "דיג'יי בזול" is the cheapest DJ: luxury would contradict its own name
+    by_id["DJ-004"]["style"] = "minimalist"
 
 
 def _package(cat: str, ptype: str) -> str:
@@ -345,7 +368,7 @@ def _package(cat: str, ptype: str) -> str:
         "bar": "בר פתוח לכל האירוע, מחיר לאורח",
         "band": "הרכב חי לחופה ולריקודים, 3 שעות",
         "lighting_decor": "תאורה ועיצוב לאולם ולרחבה",
-        "transport": "אוטובוס הלוך וחזור לאורחים",
+        "transport": "אוטובוס אחד (50 מקומות) הלוך וחזור לאורחים",
         "bridal_suite": "לילה בסוויטת כלולות עם ארוחת בוקר",
         "wedding_planner": "ליווי מלא מהחתימה ועד סוף האירוע",
         "rabbi": "עריכת חופה וקידושין",
@@ -368,7 +391,7 @@ def generate_expenses() -> list[dict]:
 
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")   # same file on Windows
         writer.writeheader()
         writer.writerows(rows)
 

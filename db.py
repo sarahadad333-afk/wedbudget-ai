@@ -22,7 +22,7 @@ from pathlib import Path
 
 DB_NAME = "wedbudget.db"
 # bump when SCHEMA changes: an older database file is rebuilt from the seed CSV files
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE budget_plan (
@@ -42,7 +42,7 @@ CREATE TABLE vendors (
     package_desc      TEXT,
     avg_rating        REAL NOT NULL CHECK (avg_rating BETWEEN 1 AND 5),
     years_experience  INTEGER NOT NULL CHECK (years_experience >= 0),
-    style             TEXT NOT NULL CHECK (style IN ('classic','modern','boho','rustic','luxury','minimalist','mediterranean')),
+    style             TEXT NOT NULL CHECK (style IN ('classic','modern','boho','rustic','luxury','minimalist','mediterranean','not_relevant')),
     kosher            TEXT NOT NULL CHECK (kosher IN ('none','regular','mehadrin','not_relevant')),
     max_guests        INTEGER CHECK (max_guests IS NULL OR max_guests > 0),
     deposit_pct       INTEGER NOT NULL CHECK (deposit_pct BETWEEN 0 AND 100),
