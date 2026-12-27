@@ -168,12 +168,13 @@ def test_kosher_preference_applies_to_catering():
     assert all(t["kosher"] == "mehadrin" for t in r["top"])
 
 
-def test_style_preference_is_relaxed_when_too_few_vendors_match():
-    # pick a style that has fewer than 3 DJs in the center
-    styles = [x for x in tools.STYLES if tools.rank_vendors("dj", "center", style=x)["candidates_count"] < 3]
-    args, notes = agent.apply_preferences({"category": "dj", "region": "center"}, {"style": styles[0]})
-    assert "style" not in args and "style_relaxed" in notes
-    assert tools.rank_vendors(**args)["candidates_count"] >= 3
+def test_the_model_does_not_get_the_parts_that_only_the_table_uses():
+    client = FakeClient([_completion(calls=[("rank_vendors", {"category": "dj", "region": "center", "style": "classic"})]),
+                         _completion("הנה 3 דיג'ייז")])
+    res = agent.run_agent("דיג'יי קלאסי במרכז", [], "Qwen (Groq)", client_factory=_factory(client))
+    sent = json.loads(res.history[2]["content"])
+    assert len(sent["top"]) == 3 and not tools.APP_ONLY_KEYS & set(sent)
+    assert len(res.steps[0]["result"]["other_partial_matches"]) == 4      # 7 DJs in the center, 3 in the top list
 
 
 def test_no_preferences_means_no_change():
@@ -222,3 +223,41 @@ def test_small_talk_and_questions_need_no_tool():
     client = FakeClient([_completion("מזל טוב! 💍 כמה אורחים אתם מתכננים?")])
     res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(client))
     assert res.requests == 1 and res.answer.startswith("מזל טוב")
+
+
+# ------------------------------------------------------------------ answers that are too long or garbled
+
+def test_only_the_model_with_a_cap_gets_max_tokens():
+    for key, cfg in agent.MODELS.items():
+        client = FakeClient([_completion("שלום")])
+        agent.run_agent("היי", [], key, client_factory=_factory(client))
+        assert client.calls[0].get("max_tokens") == cfg.get("max_tokens")
+
+
+def test_garbled_answer_is_written_again_once():
+    client = FakeClient([_completion("לק러스 הצלם"), _completion("הצלם מעולה")])
+    res = agent.run_agent("היי", [], "Gemini (Google)", client_factory=_factory(client))
+    assert res.answer == "הצלם מעולה" and res.requests == 2
+    assert "러" not in json.dumps(res.history, ensure_ascii=False)
+    client = FakeClient([_completion("צلم"), _completion("צلم")])            # still garbled: show it, no endless loop
+    assert agent.run_agent("היי", [], "Gemini (Google)", client_factory=_factory(client)).requests == 2
+
+
+def test_cut_answer_says_so():
+    cut = _completion("שלושת השילובים")
+    cut.choices[0].finish_reason = "length"
+    res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(FakeClient([cut])))
+    assert res.answer.startswith("שלושת השילובים") and "נקטעה" in res.answer
+
+
+def test_second_style_is_added_when_the_model_forgets_it():
+    both = "מחפשים אולם בסגנון קלאסי או מינימליסטי במרכז"
+    assert agent.add_second_style({"style": "classic"}, both) == {"style": "classic", "other_style": "minimalist"}
+    assert agent.add_second_style({"style": "minimalist"}, both)["other_style"] == "classic"
+    assert agent.add_second_style({"style": "boho"}, both) == {"style": "boho"}
+    assert agent.add_second_style({}, both) == {}
+    assert agent.add_second_style({"style": "classic"}, "סגנון קלאסי, לא מודרני") == {"style": "classic"}
+    client = FakeClient([_completion(calls=[("rank_vendors", {"category": "dj", "region": "center", "style": "classic"})]),
+                         _completion("הנה 3 דיג'ייז")])
+    res = agent.run_agent("דיג'יי קלאסי או מינימליסטי במרכז", [], "Gemini (Google)", client_factory=_factory(client))
+    assert res.steps[0]["result"]["full_matches_count"] == 4 and res.steps[0]["model_args"]["other_style"] == "minimalist"

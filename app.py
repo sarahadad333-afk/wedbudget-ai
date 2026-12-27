@@ -10,6 +10,7 @@ import html
 import json
 import logging
 import os
+import uuid
 
 import gradio as gr
 import plotly.graph_objects as go
@@ -65,6 +66,12 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .gradio-container input { direction: rtl; text-align: right; }
 /* sliders: Gradio prints min on the left and max on the right, so the handle must run the same way */
 .gradio-container input[type="range"] { direction: ltr; }
+/* labels and titles: the question mark and the emoji belong on the Hebrew side */
+.gradio-container [data-testid="block-info"], .gradio-container .label-wrap > span:first-child { direction: rtl; }
+.gradio-container fieldset label { gap: 6px; }
+/* dropdowns: Gradio puts the arrow on the right, on top of the Hebrew text, so it moves to the left */
+.gradio-container .wrap-inner .icon-wrap { right: auto !important; left: 10px !important; }
+.gradio-container .wrap-inner input { padding-left: 32px !important; }
 .gradio-container .prose { font-size: 15px; line-height: 1.6; }
 .gradio-container textarea, .gradio-container input { font-size: 15px !important; }
 .gradio-container button { font-size: 14px !important; border-radius: 8px !important; }
@@ -121,6 +128,7 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600; border-bottom: 2px solid var(--wb-gold); }
 .wb-table tbody tr:nth-child(even) td { background: #fffafb; }
 .wb-table tr.excluded td { color: #9a9a9a; background: #f6f6f6 !important; }
+.wb-table tr.partial td { color: #7d6a70; }
 .wb-table tr.quoted td { background: #fff1db !important; }
 .wb-table tr.top1 td { font-weight: 700; background: #e9f7ee !important; }
 .wb-note { font-size: 13px; color: #5b4048; margin: 7px 0; line-height: 1.6; }
@@ -168,10 +176,36 @@ def _he_style(s: str | None) -> str:
     return "-" if s == "not_relevant" else tools.STYLE_HE.get(s, s or "")   # rabbi, transport
 
 
+def render_combinations(res: dict) -> str:
+    """HTML table: one block per combination (e.g. venue + catering + DJ) with its total against the budget."""
+    head = f"<div class='wb-note'><b>שילובים: {' + '.join(map(_he_cat, res['categories']))}</b>"
+    if not res["combinations"]:
+        return head + f" · ❗ אין ספק מתאים בקטגוריה {_he_cat(res['missing_category'])}.</div>"
+    guests = res["filters"]["guests"]
+    head += f" · תקציב כולל {_ils(res['total_budget'])}" + (f" · {guests} אורחים" if guests else "") + "</div>"
+    rows = []
+    for c in res["combinations"]:
+        verdict = f"❗ חריגה של {_ils(c['overrun'])}" if c["over_budget"] else f"✅ נשאר {_ils(c['left'])}"
+        rows.append(_row("top1" if c["rank"] == 1 else "quoted",
+                         [f"שילוב {c['rank']}", "", "", _ils(c["total_cost"]), "", "", "", verdict]))
+        for v in c["vendors"]:
+            price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
+            note = f"לא בדיוק מה שביקשתם: {v['not_ideal']}" if v.get("not_ideal") else ""
+            rows.append(_row("", [_he_cat(v["category"]), v["name"], v["vendor_id"], price, v["avg_rating"],
+                                  v["review_count"], _he_style(v["style"]), note]))
+    cols = ["קטגוריה", "ספק", "מזהה", "מחיר כולל", "⭐ דירוג", "ביקורות", "סגנון", "הערה"]
+    foot = ("<div class='wb-note'>קודם שילובים בתוך התקציב, אחר כך מי שהכי מתאים למה שביקשתם, ואז ציון: משקל מחיר × "
+            "קרבה לתקציב + משקל איכות × ממוצע ציוני האיכות. ספקים עם מעט ביקורות לא נכללים.</div>")
+    return (head + "<table class='wb-table'><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols) +
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>" + foot)
+
+
 def render_rank_table(res: dict) -> str:
     """HTML table: top vendors with per-criterion scores, the quoted vendor, and excluded vendors in grey."""
     if not res or "error" in res:
         return ""
+    if "combinations" in res:
+        return render_combinations(res)
     f = res["filters"]
     w = res["weights"]
     title = f"<b>דירוג ספקים: {_he_cat(res['category'])}</b>"
@@ -181,7 +215,7 @@ def render_rank_table(res: dict) -> str:
     if f["guests"]:
         filt.append(f"{f['guests']} אורחים")
     if f.get("style"):
-        filt.append(f"סגנון {tools.STYLE_HE.get(f['style'], f['style'])}")
+        filt.append("סגנון " + " או ".join(tools.STYLE_HE[s] for s in (f["style"], f.get("other_style")) if s))
     if f.get("kosher"):
         filt.append(tools.KOSHER_HE.get(f["kosher"], f["kosher"]))
     if f.get("min_rating"):
@@ -192,29 +226,29 @@ def render_rank_table(res: dict) -> str:
             "ציון מחיר", "ציון איכות (וילסון)", "ציון כולל", "הערה"]
     rows = []
     top_ids = {v["vendor_id"] for v in res["top"]}
-    for v in res["top"]:
-        note = "⚠️ מעט ביקורות, הציון לא אמין" if v.get("low_confidence") else ""
+    quoted_ids = {m["vendor_id"] for m in res.get("quote_vendor_matches", [])}
+    quoted = [m for m in res.get("quote_vendor_matches", []) if m.get("status") == "candidate"]
+    shown = set()
+    for v in res["top"] + quoted + res.get("other_partial_matches", []):
+        if v["vendor_id"] in shown:
+            continue
+        shown.add(v["vendor_id"])
+        in_top = v["vendor_id"] in top_ids
+        notes = ["📌 הספק ששאלתם עליו"] if v["vendor_id"] in quoted_ids and not in_top else []
+        if v.get("not_ideal"):
+            notes.append(f"לא בדיוק מה שביקשתם: {v['not_ideal']}")
+        if v.get("low_confidence"):
+            notes.append("⚠️ מעט ביקורות, הציון לא אמין")
         price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
-        cls = "top1" if v["rank"] == 1 else ""
+        cls = ("top1" if v["rank"] == 1 else "") if in_top else "quoted" if v["vendor_id"] in quoted_ids else "partial"
         rows.append(_row(cls, [v["rank"], v["name"], v["vendor_id"], _he_region(v["region"]), price,
                                v.get("avg_rating", ""), v["review_count"], f"{v['positive_rate']:.0%}",
                                _he_style(v.get("style")), v.get("includes", ""), v["price_score"],
-                               v["quality_score"], v["total_score"], note]))
-    for m in res.get("quote_vendor_matches", []):
-        if m["vendor_id"] in top_ids:
-            continue
-        if m.get("status") == "candidate":
-            rows.append(_row("quoted", [m["rank"], m["name"], m["vendor_id"], _he_region(m["region"]),
-                                        _ils(m["total_price"]), m.get("avg_rating", ""), m["review_count"],
-                                        f"{m['positive_rate']:.0%}", _he_style(m.get("style")),
-                                        m.get("includes", ""), m["price_score"], m["quality_score"],
-                                        m["total_score"], "📌 הספק ששאלתם עליו"]))
+                               v["quality_score"], v["total_score"], " · ".join(notes)]))
     reasons = {"region": lambda e: f"נפסל: האזור {_he_region(e['region'])}",
                "max_price": lambda e: f"נפסל: המחיר מעל {_ils(f['max_price'])}",
                "capacity": lambda e: f"נפסל: לא מתאים ל-{f['guests']} אורחים",
-               "style": lambda e: "נפסל: סגנון אחר",
-               "kosher": lambda e: "נפסל: רמת כשרות",
-               "min_rating": lambda e: "נפסל: דירוג נמוך מהמבוקש"}
+               "kosher": lambda e: "נפסל: רמת כשרות"}
     hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
     for e in res["excluded"]:
         reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)
@@ -228,7 +262,8 @@ def render_rank_table(res: dict) -> str:
         head += f"<div class='wb-note'>{hidden} ספקים מאזורים אחרים לא מוצגים.</div>"
     foot = ("<div class='wb-note'>ציון מחיר = המחיר הזול ביותר חלקי מחיר הספק. ציון איכות = החסם התחתון של "
             "רווח וילסון 95% על אחוז הביקורות החיוביות. ציון כולל = משקל מחיר × ציון מחיר + משקל איכות × ציון איכות. "
-            "אפשר לשנות את המשקלים בסרגל הצד.</div>")
+            "סגנון ודירוג מינימלי לא פוסלים ספק: מי שלא מתאים בדיוק מופיע אחרי המתאימים, עם הערה. "
+            "אפשר לשנות את המשקלים בחלונית \"מה חשוב לנו\".</div>")
     return head + table + foot
 
 
@@ -293,10 +328,12 @@ def render_steps(steps: list[dict], requests: int, model_key: str, recovered: in
 
 
 def tool_error_notes(steps: list[dict]) -> str:
-    """Hebrew status lines for tools that failed (details stay in the steps expander)."""
+    """Hebrew status lines for tools that failed and were not fixed by a later call (details stay in the steps)."""
     notes = []
-    for s in steps:
+    for i, s in enumerate(steps):
         r = s["result"]
+        if any(x["tool"] == s["tool"] and "error" not in x["result"] for x in steps[i + 1:]):
+            continue     # the agent corrected the call by itself, so the couple has nothing to do about it
         if isinstance(r, dict) and "error" in r and not str(r["error"]).startswith("missing_guests"):
             notes.append(f"⚠️ הכלי `{s['tool']}` החזיר שגיאה, והסוכן קיבל את ההסבר. הפרטים בצעדי הסוכן.")
     return "\n\n".join(notes)
@@ -304,8 +341,14 @@ def tool_error_notes(steps: list[dict]) -> str:
 
 # ------------------------------------------------------------------ event handlers
 
+def visitor_id(request: gr.Request | None) -> str:
+    """Each open page has its own session id, so each visitor gets their own budget (a refresh starts a clean one)."""
+    # no session id (a direct API call): a one-time budget, never one that is shared with others
+    return (request.session_hash if request else None) or uuid.uuid4().hex
+
+
 def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
-            region, guests, style, kosher, min_rating):
+            region, guests, style, kosher, min_rating, request: gr.Request = None):
     """Generator: shows a loading message first, then the agent's answer and results."""
     user_text = (user_text or "").strip()
     no = gr.update()
@@ -322,8 +365,9 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
     yield (chat, "", "⏳ הסוכן עובד...", no, no, no, no, no, no, no, no)
 
     weights = (float(w_price), round(1 - float(w_price), 2))
-    res = agent.run_agent(user_text, history or [], model_key, weights,
-                          prefs=prefs_of(region, guests, style, kosher, min_rating))
+    with tools.visitor_data(visitor_id(request)):
+        res = agent.run_agent(user_text, history or [], model_key, weights,
+                              prefs=prefs_of(region, guests, style, kosher, min_rating))
 
     if res.error:
         chat[-1] = {"role": "assistant", "content": f"⚠️ {res.error}"}
@@ -355,19 +399,29 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
            render_steps(res.steps, res.requests, model_key, res.recovered), approval)
 
 
-def decide(approved: bool, chat, history, pending):
+def decide(approved: bool, chat, history, pending, request: gr.Request = None):
     if not pending:
         return chat, history, None, gr.update(visible=False), "", gr.update()
-    text, history, out = agent.apply_decision(pending, approved, history or [])
-    chat = list(chat or []) + [{"role": "assistant", "content": text}]
     chart = gr.update()
-    if approved and out and "error" not in out:
-        chart = gr.update(value=render_budget_chart(tools.get_budget_status()), visible=True)
+    with tools.visitor_data(visitor_id(request)):
+        text, history, out = agent.apply_decision(pending, approved, history or [])
+        if approved and out and "error" not in out:
+            chart = gr.update(value=render_budget_chart(tools.get_budget_status()), visible=True)
+    chat = list(chat or []) + [{"role": "assistant", "content": text}]
     return chat, history, None, gr.update(visible=False), "", chart
 
 
+def approve(chat, history, pending, request: gr.Request):
+    return decide(True, chat, history, pending, request)
+
+
+def reject(chat, history, pending, request: gr.Request):
+    return decide(False, chat, history, pending, request)
+
+
 def rerank(w_price, last_rank, region, guests, style, kosher, min_rating):
-    """Weights or preferences changed: recompute the last ranking instantly (no model call)."""
+    """Weights or preferences changed: recompute the last ranking instantly (no model call).
+    It reads only the vendors, which are the same for everyone, so it does not need the visitor's database."""
     label = f"מחיר {float(w_price):.1f} · איכות {1 - float(w_price):.1f}"
     if not last_rank:
         return gr.update(), label
@@ -392,10 +446,13 @@ def build_ui() -> gr.Blocks:
 
         with gr.Sidebar(position="right", label="הגדרות", width=255):
             gr.Markdown("### ⚙️ הגדרות")
-            model_dd = gr.Dropdown(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל",
+            # radio, not a dropdown: a key press in a dropdown filters the list and hid the second model
+            model_dd = gr.Radio(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל",
                                    info="החלפת מודל היא שינוי בהגדרה בלבד (config.py)")
             side_new_btn = gr.Button("✨ שיחה חדשה", variant="secondary")
             gr.Markdown("הנתונים סינתטיים, לצורך פרויקט בקורס.\n\n"
+                        "🔒 התקציב כאן הוא רק שלכם: מה שתאשרו לא יופיע אצל אף אחד אחר. "
+                        "רענון הדף מתחיל מחדש עם תקציב נקי.\n\n"
                         "בשכבה החינמית האפליקציה \"נרדמת\" אחרי זמן בלי שימוש, והטעינה הראשונה יכולה "
                         "לקחת עשרות שניות.")
 
@@ -475,8 +532,8 @@ def build_ui() -> gr.Blocks:
                 respond, inputs, outputs, show_progress="minimal").then(show_approval_text, pending, approval_md)
 
         decide_out = [chatbot, history, pending, approval_box, status, budget_plot]
-        approve_btn.click(lambda c, h, p: decide(True, c, h, p), [chatbot, history, pending], decide_out)
-        reject_btn.click(lambda c, h, p: decide(False, c, h, p), [chatbot, history, pending], decide_out)
+        approve_btn.click(approve, [chatbot, history, pending], decide_out)
+        reject_btn.click(reject, [chatbot, history, pending], decide_out)
 
         for comp in (w_slider, *prefs_in):
             comp.change(rerank, [w_slider, last_rank, *prefs_in], [rank_html, w_label])

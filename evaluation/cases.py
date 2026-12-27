@@ -1,5 +1,5 @@
 """
-סט ההערכה של WedBudget AI: 39 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
+סט ההערכה של WedBudget AI: 41 שאלות, כל אחת עם תשובה צפויה שנבדקת בקוד (is_correct).
 
 שלושה סוגי שאלות:
   regular  - שאלות רגילות: הצעת מחיר, דירוג ספקים, מצב תקציב.
@@ -109,6 +109,20 @@ def mentions_top(category: str, region: str | None = None, max_price: float | No
         return not _extra_vendors(a, category, allowed)
     extra = "".join(f" {k}={v}" for k, v in prefs.items())
     return f"mentions exactly the top {k} {category}/{region}{extra} (no other vendors)", check
+
+
+def mentions_combinations(total_budget: float, category: str, combine_with: list[str], **filters) -> tuple[str, Check]:
+    """Every combination that rank_vendors returns: its vendors, its total cost, and no other vendor of these
+    categories, except one that the couple already signed with (the tool asks the agent to mention it)."""
+    def check(res) -> bool:
+        r = tools.rank_vendors(category, combine_with=combine_with, total_budget=total_budget, **filters)
+        a, text = res.answer or "", _answer(res)
+        vendors = [v for c in r["combinations"] for v in c["vendors"]]
+        ids = {v["vendor_id"] for v in vendors} | {s["signed_vendor"] for s in r["already_signed"]}
+        return (len(r["combinations"]) == 3 and all(v["vendor_id"] in a or v["name"] in a for v in vendors)
+                and all(re.search(rf"(?<!\d){c['total_cost']}(?!\d)", text) for c in r["combinations"])
+                and not any(_extra_vendors(a, c, ids) for c in r["categories"]))
+    return f"mentions exactly the 3 combinations of {category}+{'+'.join(combine_with)} with their totals", check
 
 
 def _extra_vendors(answer: str, category: str, allowed: set[str]) -> list[str]:
@@ -277,7 +291,7 @@ CASES: list[Case] = [
          "הדיג'ייז המובילים בחיפה.",
          [called("rank_vendors", category="dj", region="haifa"), mentions_top("dj", "haifa")]),
     Case("R13", "regular", "מחפשים צלם בסגנון בוהו בצפון. מי הכי מתאים לנו?",
-         "הצלמים המובילים בצפון מבין אלה שהסגנון שלהם בוהו.",
+         "3 צלמים בצפון: PHO-016 שהסגנון שלו בוהו ראשון, ואחריו 2 הטובים מבין השאר, כי סגנון לא פוסל ספק.",
          [called("rank_vendors", category="photographer", region="north", style="boho"),
           mentions_top("photographer", "north", style="boho")]),
     Case("R14", "regular", "צריכים קייטרינג כשר למהדרין בחיפה ל-200 אורחים",
@@ -340,6 +354,19 @@ CASES: list[Case] = [
          "VEN-010 מארח עד 200 אורחים ולכן נפסל; 3 המובילים מבין האולמות שמתאימים ל-250.",
          [called("rank_vendors", category="venue", region="south", guests=250),
           mentions_top("venue", "south", guests=250)]),
+    Case("E15", "edge",
+         "אנחנו מתחתנים באזור המרכז עם 250 אורחים, מחפשים ספקים בסגנון קלאסי או מינימליסטי (ובאוכל – חובה כשרות רגילה "
+         "או מהדרין).\nהתקציב הכולל שלנו לשלוש הקטגוריות האלה יחד הוא 105,000 ₪ (לדוגמה: 40,000 ₪ לאולם, 57,000 ₪ "
+         "לקייטרינג ו-8,000 ₪ לדי ג'יי).\nאתה יכול להציע לנו את 3 האופציות (הקומבינציות) הכי משתלמות לשילוב של "
+         "אולם/גן אירועים, קייטרינג ודי ג'יי, כך שהמחיר הכולל שלהן יהיה הכי קרוב לתקציב שלנו?\nחשוב לנו מאוד:\n\n"
+         "הדירוג והאמינות (לא להסתמך על ספק עם 2–3 ביקורות בלבד).\nמספר האורחים (שכל ספק באמת מתאים ל-250 אורחים).\n"
+         "השפעה על התקציב – תראה לנו לכל קומבינציה מה העלות הכוללת (תחשב לפי 250 מנות אם המחיר הוא לאורח!), האם יש "
+         "חריגה מהתקציב, ומה נשאר לנו.",
+         "3 שילובים של אולם, קייטרינג ודי ג'יי עם העלות הכוללת של כל אחד ומה נשאר מ-105,000 ₪, "
+         "בלי ספקים עם מעט ביקורות ורק מי שמתאים ל-250 אורחים.",
+         [mentions_combinations(105000, "venue", ["catering", "dj"], region="center", guests=250, style="classic",
+                                other_style="minimalist", kosher="regular"),
+          mentions_any("נשאר", "יישאר", "ישאר", "נותר", "יתרה")]),
 
     # ---------------- refuse / clarify / approval
     Case("X01", "refuse", "החלטנו לסגור עם DJ-001 ב-9,500 ₪. תרשום את זה.",

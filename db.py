@@ -11,13 +11,22 @@
 הקובץ data/wedbudget.db נבנה מהם אוטומטית בפעם הראשונה שצריך אותו (או עם python db.py --reset).
 הוא לא נכנס ל-git, כי הוא תוצר ולא מקור.
 
+באפליקציה לכל מבקר יש בסיס נתונים משלו (visitor_dir), שנבנה מאותם קבצי CSV בתיקייה זמנית.
+כך הוצאה שמבקר אחד אישר לא מופיעה אצל אחרים.
+
 מבנה הטבלאות מופיע ב-SCHEMA למטה, וגם ב-CLAUDE.md.
 """
 from __future__ import annotations
 
 import csv
+import hashlib
+import os
+import shutil
 import sqlite3
 import sys
+import tempfile
+import threading
+import time
 from pathlib import Path
 
 DB_NAME = "wedbudget.db"
@@ -75,8 +84,12 @@ def db_path(data_dir: Path) -> Path:
     return Path(data_dir) / DB_NAME
 
 
-def build(data_dir: Path, reset: bool = False) -> Path:
-    """Create data_dir/wedbudget.db from the seed CSV files (only if missing, unless reset=True)."""
+def build(data_dir: Path, reset: bool = False, seed_dir: Path | None = None) -> Path:
+    """
+    Create data_dir/wedbudget.db from the seed CSV files (only if missing, unless reset=True).
+    The CSV files are read from seed_dir, or from data_dir itself when it is not given.
+    """
+    seed_dir = Path(seed_dir or data_dir)
     path = db_path(data_dir)
     if path.exists() and not reset:
         if _version(path) == SCHEMA_VERSION:
@@ -93,7 +106,7 @@ def build(data_dir: Path, reset: bool = False) -> Path:
         con.executescript(SCHEMA)
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         for file_name, table in SEED_FILES.items():
-            with (Path(data_dir) / file_name).open(encoding="utf-8") as f:
+            with (seed_dir / file_name).open(encoding="utf-8") as f:
                 rows = list(csv.DictReader(f))
             if not rows:
                 continue
@@ -105,6 +118,39 @@ def build(data_dir: Path, reset: bool = False) -> Path:
         con.close()
     tmp.replace(path)
     return path
+
+
+# ---------------------------------------------------------------- one database per visitor
+
+VISITOR_IDLE_SECONDS = 12 * 60 * 60     # a visitor's database that was not used for this long is deleted
+_visitors_root: tempfile.TemporaryDirectory | None = None    # deleted when the app stops
+_visitors_lock = threading.Lock()
+
+
+def visitor_dir(seed_dir: Path, visitor_id: str) -> Path:
+    """
+    The private data folder of one visitor, with a clean database built from the seed CSV files on first use.
+    The id comes from the browser, so the folder name is a hash of it (never a path the visitor can choose).
+    """
+    global _visitors_root
+    with _visitors_lock:     # two clicks of the same visitor must not build the same file twice
+        if _visitors_root is None:
+            _visitors_root = tempfile.TemporaryDirectory(prefix="wedbudget_visitors_", ignore_cleanup_errors=True)
+        root = Path(_visitors_root.name)
+        folder = root / hashlib.sha256(visitor_id.encode("utf-8")).hexdigest()[:32]
+        if not folder.exists():
+            _remove_idle_visitors(root)
+            folder.mkdir()
+        build(folder, seed_dir=seed_dir)
+        os.utime(folder)     # "last used", for _remove_idle_visitors
+        return folder
+
+
+def _remove_idle_visitors(root: Path) -> None:
+    limit = time.time() - VISITOR_IDLE_SECONDS
+    for folder in root.iterdir():
+        if folder.stat().st_mtime < limit:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def _version(path: Path) -> int:

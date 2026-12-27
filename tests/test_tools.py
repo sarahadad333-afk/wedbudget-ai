@@ -1,4 +1,6 @@
 """בדיקות לכלים: מריצים בלי מפתח API.   python -m pytest -q"""
+import pytest
+
 import tools
 
 
@@ -107,16 +109,41 @@ def test_capacity_excludes_small_venue_for_many_guests():
     assert "CAT-005" not in {e["vendor_id"] for e in r["excluded"]}       # exactly 200 is allowed
 
 
-def test_style_filter_keeps_only_that_style():
-    r = tools.rank_vendors("photographer", "north", style="boho", top_k=5)
-    assert r["top"] and all(t["style"] == "boho" for t in r["top"])
-    assert all(e["reason_code"] == "style" for e in r["excluded"])
+def test_other_styles_complete_the_top_3_with_a_note():
+    # one classic DJ in the center (DJ-005); without a style the order is DJ-002, DJ-005, DJ-006
+    r = tools.rank_vendors("dj", "center", style="classic")
+    assert [(t["vendor_id"], t["match"], t.get("not_ideal")) for t in r["top"]] == [
+        ("DJ-005", "full", None),
+        ("DJ-002", "partial", "סגנון כפרי ולא קלאסי"),
+        ("DJ-006", "partial", "סגנון מינימליסטי ולא קלאסי")]
+    assert r["full_matches_count"] == 1 and "match='partial'" in r["message"]
+    assert r["excluded"] == []                                            # style never disqualifies
 
 
-def test_min_rating_filter():
+def test_preferences_do_not_change_scores():
+    plain = {t["vendor_id"]: t["total_score"] for t in tools.rank_vendors("dj", "center", top_k=5)["top"]}
+    styled = {t["vendor_id"]: t["total_score"] for t in tools.rank_vendors("dj", "center", style="classic", top_k=5)["top"]}
+    assert all(plain[k] == styled[k] for k in plain.keys() & styled.keys())
+
+
+def test_min_rating_puts_lower_rated_vendors_last():
     r = tools.rank_vendors("dj", "center", min_rating=4.5, top_k=5)
-    assert all(t["avg_rating"] >= 4.5 for t in r["top"])
-    assert "DJ-004" in {e["vendor_id"] for e in r["excluded"]}           # 33% positive -> low stars
+    rated = [t["avg_rating"] >= 4.5 for t in r["top"]]
+    assert rated == sorted(rated, reverse=True) and any(rated)
+    assert all("4.5" in t["not_ideal"] for t in r["top"] if t["avg_rating"] < 4.5)
+
+
+def test_must_haves_still_exclude():
+    # the only mehadrin caterer in Haifa: nobody completes the list, because kosher is not a matter of taste
+    r = tools.rank_vendors("catering", "haifa", guests=200, kosher="mehadrin", style="boho", min_rating=5)
+    assert [t["vendor_id"] for t in r["top"]] == ["CAT-006"]
+
+
+@pytest.mark.parametrize("nothing", [0, "0", "", "any", "none", None])
+def test_no_preference_values_are_ignored(nothing):
+    r = tools.rank_vendors("photographer", "north", max_price=nothing, guests=nothing, style=nothing,
+                           kosher=nothing, min_rating=nothing)
+    assert r == tools.rank_vendors("photographer", "north")
 
 
 def test_perfect_rating_with_two_reviews_is_low_confidence():
@@ -182,3 +209,72 @@ def test_planner_and_dress_prices_differ():
     import statistics
     med = lambda c: statistics.median(float(v["price"]) for v in _vendors() if v["category"] == c)
     assert med("wedding_planner") != med("bridal_dress")
+
+
+def test_boho_photographer_with_a_high_rating_gets_three_options():
+    # north has 4 photographers; the only boho one is rated 4.2, so nobody has both
+    r = tools.rank_vendors("photographer", "north", style="boho", min_rating=4.5)
+    assert r["full_matches_count"] == 0 and len(r["top"]) == 3
+    assert all(t["match"] == "partial" and t["not_ideal"] for t in r["top"])
+    assert {t["vendor_id"]: t["not_ideal"] for t in r["top"]}["PHO-016"] == "דירוג 4.2, מתחת ל-4.5"
+
+
+def test_excluded_vendors_are_counted_per_reason():
+    r = tools.rank_vendors("dj", "center", max_price=8000)                # DJ-001 costs 9,500
+    n = sum(e["reason_code"] == "max_price" for e in r["excluded"])
+    assert n >= 1 and r["excluded_summary"] == f"{n} מעל המחיר המקסימלי"
+
+
+def _talia(**extra):
+    return tools.rank_vendors("venue", "center", guests=250, style="classic", other_style="minimalist", kosher="regular",
+                              combine_with=["catering", "dj"], total_budget=105000, **extra)
+
+
+def test_combinations_hand_values():
+    # VEN-018 45,100 + CAT-003 180*250 = 45,000 + DJ-006 8,000 = 98,100, so 6,900 of 105,000 is left
+    r = _talia()
+    assert len(r["combinations"]) == 3
+    first = next(c for c in r["combinations"] if [v["vendor_id"] for v in c["vendors"]] == ["VEN-018", "CAT-003", "DJ-006"])
+    assert (first["total_cost"], first["left"], first["overrun"], first["over_budget"]) == (98100, 6900, 0, False)
+    assert r["already_signed"] == [{"category": "venue", "signed_vendor": "VEN-003"}]
+    assert "signed vendor: אולם. " in r["message"]                         # not the catering and the DJ
+
+
+def test_combinations_keep_the_must_haves():
+    vendors = [v for c in _talia()["combinations"] for v in c["vendors"]]
+    assert all(v["review_count"] >= tools.LOW_CONFIDENCE_REVIEWS for v in vendors)
+    assert all(v["max_guests"] is None or v["max_guests"] >= 250 for v in vendors)
+    assert all(v["kosher"] in ("regular", "mehadrin", "not_relevant") for v in vendors)
+    assert not any("not_ideal" in v for v in vendors)                     # both styles count as a full match
+
+
+def test_combinations_over_budget_say_by_how_much():
+    r = tools.rank_vendors("venue", "center", guests=250, combine_with=["dj"], total_budget=10000)
+    c = r["combinations"][0]
+    assert c["over_budget"] and c["overrun"] == c["total_cost"] - 10000 and c["left"] == 0
+
+
+def test_combinations_edge_cases():
+    assert tools.rank_vendors("dj", "south", combine_with=["magnets"], total_budget=9000)["missing_category"] == "magnets"
+    assert "missing_guests" in tools.rank_vendors("dj", combine_with=["catering"], total_budget=9000)["error"]
+    assert "error" in tools.rank_vendors("dj", combine_with=["fireworks"], total_budget=9000)
+    assert "error" in tools.rank_vendors("dj", combine_with=["venue"], guests=100, total_budget=-5)
+    assert "error" in tools.rank_vendors("dj", combine_with=["venue", "hair", "makeup", "magnets"], total_budget=9000)
+    assert "combinations" not in tools.rank_vendors("dj", combine_with=[])
+
+
+def test_kosher_does_not_remove_every_dj():
+    assert tools.rank_vendors("dj", "center", kosher="regular")["candidates_count"] == 7
+
+
+def test_combinations_do_not_offer_the_vendor_that_is_already_signed():
+    r = tools.rank_vendors("venue", "center", guests=250, style="modern", combine_with=["dj"], total_budget=60000)
+    assert r["already_signed"][0]["signed_vendor"] == "VEN-003"           # modern, so it would be first
+    assert "VEN-003" not in {v["vendor_id"] for c in r["combinations"] for v in c["vendors"]}
+
+
+def test_for_model_drops_only_empty_and_app_only_fields():
+    sent = tools.for_model(tools.rank_vendors("dj", "center", style="classic"))
+    first = sent["top"][0]
+    assert not tools.APP_ONLY_KEYS & set(sent) and "kosher" not in first and "max_guests" not in first
+    assert first["vendor_id"] == "DJ-005" and first["low_confidence"] is False and first["total_price"] == 7800

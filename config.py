@@ -14,7 +14,7 @@ Gemini: עברנו ב-20.12.2026 מ-gemini-3.8-flash ל-gemini-3.5-flash-lite, �
 import os
 
 MODELS = {
-    "Gemini Flash-Lite (Google AI Studio)": {
+    "Gemini (Google)": {
         "provider": "gemini",
         "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -25,10 +25,13 @@ MODELS = {
         "model": os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
         "base_url": "https://api.groq.com/openai/v1",
         "api_key_env": "GROQ_API_KEY",
+        # the free key allows 1,000 output tokens per minute. Without a cap Groq guesses the length of the answer
+        # and refuses the request (429) when the guess is higher, even if the answer itself is short
+        "max_tokens": 700,
     },
 }
 
-DEFAULT_MODEL = "Gemini Flash-Lite (Google AI Studio)"
+DEFAULT_MODEL = "Gemini (Google)"
 
 # הגבלות לולאת הסוכן
 MAX_STEPS = 6          # כמה פעמים לכל היותר המודל יכול לבקש כלים בשאלה אחת

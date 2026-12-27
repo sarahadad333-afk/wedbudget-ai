@@ -145,27 +145,36 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
     """
     Fill rank_vendors arguments the model did not give from the couple's preferences.
     What the user asked in the chat wins: an argument the model passed is never overridden.
-    Kosher only applies where it matters (not for a DJ), style too (not for a rabbi or transport). A style preference is relaxed if it would
-    leave fewer than 3 vendors, so the couple still gets 3 options. Returns (args, notes for the model).
+    Kosher only applies where it matters (not for a DJ), style too (not for a rabbi or transport).
+    Returns (args, the preferences that were added).
     """
     args, notes = dict(args), []
-    category = args.get("category")
+    others = args.get("combine_with")
+    categories = [args.get("category"), *(others if isinstance(others, list) else [])]
     for k, v in clean_prefs(prefs).items():
         if args.get(k) not in (None, ""):
             continue
-        if k == "kosher" and not tools.kosher_relevant(category):
+        if k == "kosher" and not any(map(tools.kosher_relevant, categories)):
             continue
-        if k == "style" and not tools.style_relevant(category):
+        if k == "style" and (args.get("other_style") or not any(map(tools.style_relevant, categories))):
             continue
         args[k] = v
         notes.append(k)
-    if "style" in notes:
-        probe = tools.rank_vendors(**{**args, "top_k": 3})
-        if "error" not in probe and probe["candidates_count"] < 3:
-            args.pop("style")
-            notes.remove("style")
-            notes.append("style_relaxed")
     return args, notes
+
+
+_STYLE_WORDS = "|".join(tools.STYLE_HE.values())
+_TWO_STYLES_RE = re.compile(rf"({_STYLE_WORDS})\w*\s+או\s+(?:ב?סגנון\s+)?({_STYLE_WORDS})")
+
+
+def add_second_style(args: dict, user_text: str) -> dict:
+    """The couple wrote "קלאסי או מינימליסטי" but the model passed only one of the two styles: add the other one."""
+    found = _TWO_STYLES_RE.search(user_text)
+    if not found or args.get("other_style"):
+        return args
+    codes = {he: code for code, he in tools.STYLE_HE.items()}
+    pair = {codes[found[1]], codes[found[2]]}
+    return {**args, "other_style": (pair - {args["style"]}).pop()} if args.get("style") in pair and len(pair) == 2 else args
 
 
 def prefs_text(prefs: dict) -> str:
@@ -176,8 +185,7 @@ def prefs_text(prefs: dict) -> str:
     return ("\n\nCOUPLE PREFERENCES (set by the couple in the app): " + lines + ".\n"
             "The app adds them to rank_vendors automatically (kosher only where relevant). Do not ask about them again. "
             "If the user asks for something different in the chat, pass it explicitly: it wins. If a tool result has "
-            "'preferences_applied', mention briefly that the list follows their preferences; if it has "
-            "'style_relaxed', say that too few vendors matched their style, so you show all styles.")
+            "'preferences_applied', mention briefly that the list follows their preferences.")
 
 
 # ------------------------------------------------------------------ recovering from malformed tool calls
@@ -192,6 +200,14 @@ GROUNDING_NUDGE = ("Your last answer was discarded: it contained vendors, prices
                    "tool. Call the right tool now (rank_vendors for vendors) and answer only from its result.")
 UNGROUNDED_MESSAGE = "לא הצלחתי לבדוק את זה בנתונים שלנו, ולכן אני לא רוצה לנחש. נסו לשאול שוב, למשל: \"דרגו לי צלמים בצפון\"."
 _DATA_CLAIM_RE = re.compile(r"\d\s*(?:₪|ש\"ח|ש״ח|שקל)|₪\s*\d|\b[A-Z]{3,}-\d{2,}\b|⭐|דירוג\W{0,6}\d")
+
+
+# Letters that never belong in a Hebrew answer (Arabic, Cyrillic, Chinese, Japanese, Korean): small models sometimes
+# mix them into a word, so the agent asks for the answer once more.
+FOREIGN_NUDGE = ("Your last answer had letters from another alphabet inside Hebrew words. Write the same answer again in "
+                 "correct Hebrew only, with the same vendors and numbers.")
+_FOREIGN_RE = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
+CUT_NOTE = "\n\n(התשובה נקטעה כי היא ארוכה מדי למודל הזה. אפשר לכתוב \"תמשיך\".)"
 
 
 def looks_like_data(text: str | None) -> bool:
@@ -265,12 +281,14 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
         result.error = str(e)
         return result
 
-    must_use_tool = False
+    limits = {"max_tokens": MODELS[model_key]["max_tokens"]} if MODELS.get(model_key, {}).get("max_tokens") else {}
+    must_use_tool = rewrite = rewritten = False
     for _ in range(MAX_STEPS):
-        assistant, tool_calls, repairs = None, [], 0
+        assistant, tool_calls, repairs, cut = None, [], 0, False
         while assistant is None:
             nudge = [{"role": "user", "content": GROUNDING_NUDGE}] if must_use_tool else []
             nudge += [{"role": "user", "content": NUDGE}] if repairs else []
+            nudge += [{"role": "user", "content": FOREIGN_NUDGE}] if rewrite else []
             try:
                 response = client.chat.completions.create(
                     model=model_name,
@@ -278,9 +296,10 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                     tools=tools.TOOL_SCHEMAS,
                     tool_choice="required" if must_use_tool else "auto",
                     temperature=TEMPERATURE,
+                    **limits,
                 )
                 result.requests += 1
-                msg = response.choices[0].message
+                msg, cut = response.choices[0].message, response.choices[0].finish_reason == "length"
                 assistant, tool_calls = _assistant_message(msg), list(msg.tool_calls or [])
             except Exception as e:  # provider/network errors -> Hebrew message, details only in the log
                 log.warning("model request failed: %r", e)
@@ -306,7 +325,12 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                 must_use_tool = True      # discard the invented answer (never shown, never kept in history)
                 continue
             assistant = {"role": "assistant", "content": UNGROUNDED_MESSAGE}
-        must_use_tool = False
+        if not tool_calls and not rewritten and _FOREIGN_RE.search(clean_text(assistant["content"])):
+            rewrite = rewritten = True        # once: the garbled answer is not shown and not kept in history
+            continue
+        must_use_tool = rewrite = False
+        if cut and not tool_calls and assistant["content"]:
+            assistant["content"] += CUT_NOTE
         result.history.append(assistant)
         if not tool_calls:
             result.answer = clean_text(assistant["content"]) or "לא התקבלה תשובה מהמודל. נסו לנסח את השאלה מחדש."
@@ -327,23 +351,22 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                               "message": "Not recorded yet. The user must press Approve (אשר) or Reject (דחה) in the app."}
             else:
                 notes: list[str] = []
+                if name == "rank_vendors":
+                    args = add_second_style(args, user_text)
                 model_args = dict(args)
                 if name == "rank_vendors":
                     args, notes = apply_preferences(args, prefs or {})
                     args["w_price"], args["w_quality"] = weights  # weights come from the UI slider
                 output = tools.run_tool(name, args)
                 if notes and isinstance(output, dict) and "error" not in output:
-                    applied = [n for n in notes if n != "style_relaxed"]
-                    if applied:
-                        output["preferences_applied"] = applied
-                    if "style_relaxed" in notes:
-                        output["style_relaxed"] = True
+                    output["preferences_applied"] = notes
             step = {"tool": name, "args": args if args is not None else call.function.arguments, "result": output}
             if name == "rank_vendors" and args is not None and not parse_err:
                 step["model_args"] = model_args      # before the preferences: the app re-applies them on change
             result.steps.append(step)
             result.history.append({"role": "tool", "tool_call_id": call.id,
-                                   "content": json.dumps(output, ensure_ascii=False)})
+                                   "content": json.dumps(tools.for_model(output), ensure_ascii=False,
+                                                         separators=(",", ":"))})
 
     result.answer = ("הסוכן הגיע למספר הצעדים המקסימלי בלי תשובה סופית. "
                      "נסו לשאול שאלה ממוקדת יותר.")
