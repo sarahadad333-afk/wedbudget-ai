@@ -37,7 +37,16 @@ CREATE TABLE vendors (
     price_type        TEXT NOT NULL CHECK (price_type IN ('fixed','per_guest')),
     review_count      INTEGER NOT NULL CHECK (review_count >= 0),
     positive_reviews  INTEGER NOT NULL CHECK (positive_reviews >= 0 AND positive_reviews <= review_count),
-    package_desc      TEXT
+    package_desc      TEXT,
+    avg_rating        REAL NOT NULL CHECK (avg_rating BETWEEN 1 AND 5),
+    years_experience  INTEGER NOT NULL CHECK (years_experience >= 0),
+    style             TEXT NOT NULL CHECK (style IN ('classic','modern','boho','rustic','luxury','minimalist','mediterranean')),
+    kosher            TEXT NOT NULL CHECK (kosher IN ('none','regular','mehadrin','not_relevant')),
+    max_guests        INTEGER CHECK (max_guests IS NULL OR max_guests > 0),
+    deposit_pct       INTEGER NOT NULL CHECK (deposit_pct BETWEEN 0 AND 100),
+    cancellation      TEXT NOT NULL CHECK (cancellation IN ('flexible','moderate','strict')),
+    includes          TEXT,
+    highlight         TEXT
 );
 
 CREATE TABLE expenses (
@@ -82,7 +91,7 @@ def build(data_dir: Path, reset: bool = False) -> Path:
                 continue
             cols = list(rows[0].keys())
             con.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
-                            [[r[c] for c in cols] for r in rows])
+                            [[r[c] if r[c] != "" else None for c in cols] for r in rows])   # empty cell -> NULL
         con.commit()
     finally:
         con.close()
