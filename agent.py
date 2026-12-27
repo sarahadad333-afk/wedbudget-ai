@@ -163,6 +163,20 @@ def apply_preferences(args: dict, prefs: dict) -> tuple[dict, list[str]]:
     return args, notes
 
 
+_STYLE_WORDS = "|".join(tools.STYLE_HE.values())
+_TWO_STYLES_RE = re.compile(rf"({_STYLE_WORDS})\w*\s+או\s+(?:ב?סגנון\s+)?({_STYLE_WORDS})")
+
+
+def add_second_style(args: dict, user_text: str) -> dict:
+    """The couple wrote "קלאסי או מינימליסטי" but the model passed only one of the two styles: add the other one."""
+    found = _TWO_STYLES_RE.search(user_text)
+    if not found or args.get("other_style"):
+        return args
+    codes = {he: code for code, he in tools.STYLE_HE.items()}
+    pair = {codes[found[1]], codes[found[2]]}
+    return {**args, "other_style": (pair - {args["style"]}).pop()} if args.get("style") in pair and len(pair) == 2 else args
+
+
 def prefs_text(prefs: dict) -> str:
     p = clean_prefs(prefs)
     if not p:
@@ -337,6 +351,8 @@ def run_agent(user_text: str, history: list[dict], model_key: str,
                               "message": "Not recorded yet. The user must press Approve (אשר) or Reject (דחה) in the app."}
             else:
                 notes: list[str] = []
+                if name == "rank_vendors":
+                    args = add_second_style(args, user_text)
                 model_args = dict(args)
                 if name == "rank_vendors":
                     args, notes = apply_preferences(args, prefs or {})

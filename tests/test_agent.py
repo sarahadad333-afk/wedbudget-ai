@@ -248,3 +248,16 @@ def test_cut_answer_says_so():
     cut.choices[0].finish_reason = "length"
     res = agent.run_agent("היי", [], "Qwen (Groq)", client_factory=_factory(FakeClient([cut])))
     assert res.answer.startswith("שלושת השילובים") and "נקטעה" in res.answer
+
+
+def test_second_style_is_added_when_the_model_forgets_it():
+    both = "מחפשים אולם בסגנון קלאסי או מינימליסטי במרכז"
+    assert agent.add_second_style({"style": "classic"}, both) == {"style": "classic", "other_style": "minimalist"}
+    assert agent.add_second_style({"style": "minimalist"}, both)["other_style"] == "classic"
+    assert agent.add_second_style({"style": "boho"}, both) == {"style": "boho"}
+    assert agent.add_second_style({}, both) == {}
+    assert agent.add_second_style({"style": "classic"}, "סגנון קלאסי, לא מודרני") == {"style": "classic"}
+    client = FakeClient([_completion(calls=[("rank_vendors", {"category": "dj", "region": "center", "style": "classic"})]),
+                         _completion("הנה 3 דיג'ייז")])
+    res = agent.run_agent("דיג'יי קלאסי או מינימליסטי במרכז", [], "Gemini (Google)", client_factory=_factory(client))
+    assert res.steps[0]["result"]["full_matches_count"] == 4 and res.steps[0]["model_args"]["other_style"] == "minimalist"

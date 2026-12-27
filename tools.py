@@ -350,8 +350,9 @@ def _rank_combinations(categories: list[str], total_budget, filters: dict) -> di
         "categories": categories, "total_budget": round(total_budget), "budget_source": source,
         "filters": {**r["filters"], "kosher": filters["kosher"]}, "weights": weights, "combinations": combinations,
         "left_out_few_reviews": few_reviews, "already_signed": signed,
-        "message": "Present every combination in this order: each vendor with its price and rating, then total_cost, and "
-                   "left or overrun exactly as given (do not compute). Next to a vendor with not_ideal say why. "
+        "message": "Present all the combinations in this order, short (up to 120 words in all). Per combination: the "
+                   "vendor names with prices, then total_cost, and left or overrun exactly as given (do not compute). "
+                   "Give a vendor's rating, and why it is not_ideal, only the first time it appears. "
                    + ("Say kindly that these categories already have a signed vendor in the couple's budget plan, so "
                       "another one is an additional expense." if signed else ""),
     }
