@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 
 DB_NAME = "wedbudget.db"
+# bump when SCHEMA changes: an older database file is rebuilt from the seed CSV files
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE budget_plan (
@@ -50,12 +52,15 @@ CREATE TABLE vendors (
 );
 
 CREATE TABLE expenses (
-    expense_id  TEXT PRIMARY KEY,
-    category    TEXT NOT NULL REFERENCES budget_plan(category),
-    vendor_id   TEXT NOT NULL REFERENCES vendors(vendor_id),
-    amount      INTEGER NOT NULL CHECK (amount > 0),
-    date        TEXT NOT NULL,
-    status      TEXT NOT NULL CHECK (status IN ('signed','deposit','paid','approved_by_user'))
+    expense_id       TEXT PRIMARY KEY,
+    category         TEXT NOT NULL REFERENCES budget_plan(category),
+    vendor_id        TEXT REFERENCES vendors(vendor_id),       -- a vendor from the market data, or
+    external_vendor  TEXT CHECK (external_vendor IS NULL OR length(trim(external_vendor)) > 0),
+                                                               -- a vendor the couple found themselves
+    amount           INTEGER NOT NULL CHECK (amount > 0),
+    date             TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('signed','deposit','paid','approved_by_user')),
+    CHECK ((vendor_id IS NULL) <> (external_vendor IS NULL))  -- exactly one of the two
 );
 
 CREATE INDEX idx_vendors_category ON vendors(category);
@@ -74,7 +79,9 @@ def build(data_dir: Path, reset: bool = False) -> Path:
     """Create data_dir/wedbudget.db from the seed CSV files (only if missing, unless reset=True)."""
     path = db_path(data_dir)
     if path.exists() and not reset:
-        return path
+        if _version(path) == SCHEMA_VERSION:
+            return path
+        reset = True   # built by an older version of the code
     if path.exists():
         path.unlink()
     tmp = path.with_suffix(".tmp")
@@ -84,6 +91,7 @@ def build(data_dir: Path, reset: bool = False) -> Path:
     try:
         con.execute("PRAGMA foreign_keys = ON")
         con.executescript(SCHEMA)
+        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         for file_name, table in SEED_FILES.items():
             with (Path(data_dir) / file_name).open(encoding="utf-8") as f:
                 rows = list(csv.DictReader(f))
@@ -97,6 +105,14 @@ def build(data_dir: Path, reset: bool = False) -> Path:
         con.close()
     tmp.replace(path)
     return path
+
+
+def _version(path: Path) -> int:
+    con = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    try:
+        return con.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        con.close()
 
 
 def connect_readonly(data_dir: Path) -> sqlite3.Connection:

@@ -9,7 +9,8 @@
   rank_vendors(category, region=None, max_price=None, guests=None, w_price=0.5, w_quality=0.5,
                top_k=3, quote_vendor_name=None, style=None, kosher=None, min_rating=None)
   calculate_budget_impact(category, price)
-  record_expense_decision(category, vendor_id, final_price)   <- כותב. רק אחרי לחיצה על "אשר".
+  record_expense_decision(category, vendor_id=None, final_price, vendor_name=None)
+      <- כותב. רק אחרי לחיצה על "אשר". vendor_id לספק מהמאגר, או vendor_name לספק שהזוג מצא בעצמו.
 """
 from __future__ import annotations
 
@@ -106,10 +107,13 @@ def _spent_by_category() -> dict[str, float]:
 
 
 def _signed_vendor(category: str) -> str | None:
+    """vendor_id of the signed vendor, or the name of a vendor the couple added themselves."""
     marks = ", ".join("?" for _ in SIGNED_STATUSES)
-    rows = _select(f"SELECT vendor_id FROM expenses WHERE category = ? AND status IN ({marks}) ORDER BY rowid LIMIT 1",
-                   (category, *sorted(SIGNED_STATUSES)))
-    return rows[0]["vendor_id"] if rows else None
+    rows = _select(f"SELECT vendor_id, external_vendor FROM expenses WHERE category = ? AND status IN ({marks}) "
+                   "ORDER BY rowid LIMIT 1", (category, *sorted(SIGNED_STATUSES)))
+    if not rows:
+        return None
+    return rows[0]["vendor_id"] or rows[0]["external_vendor"]
 
 
 def _normalize_name(s: str) -> str:
@@ -148,6 +152,11 @@ def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating
     if min_rating is not None and item["avg_rating"] < min_rating:
         return "min_rating", f"rating {item['avg_rating']} < {min_rating}"
     return None
+
+
+def kosher_relevant(category: str) -> bool:
+    """True for categories where kosher matters (food, venues, events); False for DJ, photographer..."""
+    return bool(_select("SELECT 1 FROM vendors WHERE category = ? AND kosher != 'not_relevant' LIMIT 1", (category,)))
 
 
 # ---------------------------------------------------------------- tool 1
@@ -361,37 +370,71 @@ def calculate_budget_impact(category: str, price: float) -> dict:
 
 # ---------------------------------------------------------------- tool 4 (write)
 
-def record_expense_decision(category: str, vendor_id: str, final_price: float) -> dict:
+MAX_VENDOR_NAME = 60
+
+
+def check_expense(category: Any, final_price: Any, vendor_id: Any = None, vendor_name: Any = None) -> dict:
     """
-    Insert an approved expense into the expenses table (wedbudget.db).
+    Validate a write request WITHOUT writing. Used before showing the Approve button and again when writing.
+    Returns {"error": ...} or the normalized values:
+      {"category", "final_price", "vendor_id" or None, "vendor_name", "region" or None, "external": bool}
+    A vendor the couple found themselves (vendor_name, not in the data) is allowed, unless the name is exactly
+    a vendor that IS in the data: then the agent must use its vendor_id.
+    """
+    err = _check_category(category)
+    if err:
+        return {"error": err}
+    price, err = _to_number(final_price, "final_price")
+    if err:
+        return {"error": err}
+    if vendor_id not in (None, ""):
+        vendor = get_vendor(vendor_id)
+        if vendor is None:
+            return {"error": f"Unknown vendor_id '{vendor_id}'. For a vendor the couple found themselves "
+                             "(not in the data), call again with vendor_name instead of vendor_id."}
+        if vendor["category"] != category:
+            return {"error": f"Vendor {vendor['vendor_id']} is in category '{vendor['category']}', not '{category}'"}
+        return {"category": category, "final_price": price, "vendor_id": vendor["vendor_id"],
+                "vendor_name": vendor["name"], "region": vendor["region"], "external": False}
+    name = " ".join(str(vendor_name or "").split())
+    if not name:
+        return {"error": "Give vendor_id (a vendor from the data) or vendor_name (a vendor the couple found themselves)."}
+    if len(name) > MAX_VENDOR_NAME:
+        return {"error": f"vendor_name is too long (max {MAX_VENDOR_NAME} characters)"}
+    same = [v for v in _select("SELECT vendor_id, name FROM vendors WHERE category = ?", (category,))
+            if _normalize_name(v["name"]) == _normalize_name(name)]
+    if same:
+        return {"error": f"'{name}' is in the data as {same[0]['vendor_id']}. Use vendor_id='{same[0]['vendor_id']}'."}
+    return {"category": category, "final_price": price, "vendor_id": None, "vendor_name": name,
+            "region": None, "external": True}
+
+
+def record_expense_decision(category: str, vendor_id: str | None = None, final_price: float | None = None,
+                            vendor_name: str | None = None) -> dict:
+    """
+    Insert an approved expense into the expenses table (wedbudget.db): with a vendor_id from the data, or with
+    vendor_name for a vendor the couple found themselves (stored in expenses.external_vendor).
     The agent NEVER calls this directly: the app runs it only after the user clicks "אשר".
     """
     try:
-        err = _check_category(category)
-        if err:
-            return {"error": err}
-        final_price, err = _to_number(final_price, "final_price")
-        if err:
-            return {"error": err}
-        vendor = get_vendor(vendor_id)
-        if vendor is None:
-            return {"error": f"Unknown vendor_id '{vendor_id}'"}
-        if vendor["category"] != category:
-            return {"error": f"Vendor {vendor_id} is in category '{vendor['category']}', not '{category}'"}
+        c = check_expense(category, final_price, vendor_id, vendor_name)
+        if "error" in c:
+            return c
         # the ONLY write in the project: a separate read-write connection, used after the user clicked "אשר"
         con = db.connect_write(DATA_DIR)
         try:
             n = con.execute("SELECT COUNT(*) FROM expenses").fetchone()[0]
-            row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": vendor_id,
-                   "amount": round(final_price), "date": date.today().isoformat(), "status": "approved_by_user"}
-            con.execute("INSERT INTO expenses (expense_id, category, vendor_id, amount, date, status) "
-                        "VALUES (:expense_id, :category, :vendor_id, :amount, :date, :status)", row)
+            row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": c["vendor_id"],
+                   "external_vendor": c["vendor_name"] if c["external"] else None,
+                   "amount": round(c["final_price"]), "date": date.today().isoformat(), "status": "approved_by_user"}
+            con.execute("INSERT INTO expenses (expense_id, category, vendor_id, external_vendor, amount, date, status) "
+                        "VALUES (:expense_id, :category, :vendor_id, :external_vendor, :amount, :date, :status)", row)
             con.commit()
         except sqlite3.IntegrityError as e:   # the database rejected the row (constraint)
             return {"error": f"The database rejected this expense: {e}"}
         finally:
             con.close()
-        return {"recorded": True, "expense": row, "vendor_name": vendor["name"]}
+        return {"recorded": True, "expense": row, "vendor_name": c["vendor_name"], "external": c["external"]}
     except Exception as e:
         return {"error": f"record_expense_decision failed: {e}"}
 
@@ -455,12 +498,15 @@ TOOL_SCHEMAS = [
         "name": "record_expense_decision",
         "description": "Record a decision to sign with a vendor in the expenses table. This is a WRITE action: "
                        "it only runs after the user clicks the Approve button in the app. Call it only when the user "
-                       "explicitly chose a specific vendor and price.",
+                       "explicitly chose a specific vendor and price. Give vendor_id for a vendor from the data, or "
+                       "vendor_name for a vendor the couple found themselves that is not in the data.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
-            "vendor_id": {"type": "string", "description": "vendor_id from rank_vendors, e.g. DJ-002."},
             "final_price": {"type": "number", "description": "Agreed total price in ILS."},
-        }, "required": ["category", "vendor_id", "final_price"]},
+            "vendor_id": {"type": "string", "description": "vendor_id from rank_vendors, e.g. DJ-002."},
+            "vendor_name": {"type": "string", "description": "Only for a vendor that is NOT in the data: its name "
+                            "as the user wrote it, e.g. 'DJ דני'."},
+        }, "required": ["category", "final_price"]},
     }},
 ]
 
