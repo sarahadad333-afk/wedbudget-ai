@@ -66,6 +66,10 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .gradio-container input { direction: rtl; text-align: right; }
 /* sliders: Gradio prints min on the left and max on the right, so the handle must run the same way */
 .gradio-container input[type="range"] { direction: ltr; }
+/* dropdowns: Gradio puts the arrow on the right, on top of the Hebrew text, so it moves to the left */
+.gradio-container .wrap-inner .icon-wrap { right: auto !important; left: 10px !important; }
+.gradio-container .wrap-inner input { padding-left: 32px !important; }
+.gradio-container .wb-model input { direction: ltr; text-align: left; }   /* English name: show its start */
 .gradio-container .prose { font-size: 15px; line-height: 1.6; }
 .gradio-container textarea, .gradio-container input { font-size: 15px !important; }
 .gradio-container button { font-size: 14px !important; border-radius: 8px !important; }
@@ -410,7 +414,7 @@ def build_ui() -> gr.Blocks:
 
         with gr.Sidebar(position="right", label="הגדרות", width=255):
             gr.Markdown("### ⚙️ הגדרות")
-            model_dd = gr.Dropdown(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל",
+            model_dd = gr.Dropdown(choices=list(MODELS), value=DEFAULT_MODEL, label="מודל", elem_classes="wb-model",
                                    info="החלפת מודל היא שינוי בהגדרה בלבד (config.py)")
             side_new_btn = gr.Button("✨ שיחה חדשה", variant="secondary")
             gr.Markdown("הנתונים סינתטיים, לצורך פרויקט בקורס.\n\n"
