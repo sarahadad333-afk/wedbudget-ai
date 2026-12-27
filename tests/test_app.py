@@ -28,3 +28,13 @@ def test_combinations_table_shows_totals():
                                                     total_budget=105000))
     assert html.count("שילוב ") == 3 and "98,100" in html and "6,900" in html
     assert "אין ספק מתאים" in app.render_rank_table(tools.rank_vendors("dj", "south", combine_with=["magnets"]))
+
+
+def test_table_keeps_the_scores_and_escapes_text():
+    r = tools.rank_vendors("dj", "center")
+    r["top"][0]["name"] = "<b>x</b>"
+    html = app.render_rank_table(r)
+    assert all(str(r["top"][0][k]) in html for k in ("price_score", "quality_score", "total_score"))
+    assert "<b>x</b>" not in html and "&lt;b&gt;x" in html
+    assert "<small>מרכז" not in html                              # the region is in the title
+    assert "<small>מרכז" in app.render_rank_table(tools.rank_vendors("dj"))
