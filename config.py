@@ -7,14 +7,16 @@
 שמות המודלים נבדקו ב-13.12.2026 מול:
   https://ai.google.dev/gemini-api/docs/models
   https://console.groq.com/docs/models
+Gemini: עברנו ב-20.12.2026 מ-gemini-3.8-flash ל-gemini-3.5-flash-lite, כי במפתח החינמי שלנו
+ל-gemini-3.8-flash יש רק 20 בקשות ביום (בערך 10 שאלות לסוכן).
 אפשר לדרוס את שם המודל עם משתנה סביבה (GEMINI_MODEL / GROQ_MODEL) בלי לגעת בקוד.
 """
 import os
 
 MODELS = {
-    "Gemini Flash (Google AI Studio)": {
+    "Gemini Flash-Lite (Google AI Studio)": {
         "provider": "gemini",
-        "model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "api_key_env": "GEMINI_API_KEY",
     },
@@ -26,7 +28,7 @@ MODELS = {
     },
 }
 
-DEFAULT_MODEL = "Gemini Flash (Google AI Studio)"
+DEFAULT_MODEL = "Gemini Flash-Lite (Google AI Studio)"
 
 # הגבלות לולאת הסוכן
 MAX_STEPS = 6          # כמה פעמים לכל היותר המודל יכול לבקש כלים בשאלה אחת
