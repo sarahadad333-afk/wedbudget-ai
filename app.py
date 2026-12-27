@@ -10,6 +10,7 @@ import html
 import json
 import logging
 import os
+import uuid
 
 import gradio as gr
 import plotly.graph_objects as go
@@ -304,8 +305,14 @@ def tool_error_notes(steps: list[dict]) -> str:
 
 # ------------------------------------------------------------------ event handlers
 
+def visitor_id(request: gr.Request | None) -> str:
+    """Each open page has its own session id, so each visitor gets their own budget (a refresh starts a clean one)."""
+    # no session id (a direct API call): a one-time budget, never one that is shared with others
+    return (request.session_hash if request else None) or uuid.uuid4().hex
+
+
 def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
-            region, guests, style, kosher, min_rating):
+            region, guests, style, kosher, min_rating, request: gr.Request = None):
     """Generator: shows a loading message first, then the agent's answer and results."""
     user_text = (user_text or "").strip()
     no = gr.update()
@@ -322,8 +329,9 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
     yield (chat, "", "⏳ הסוכן עובד...", no, no, no, no, no, no, no, no)
 
     weights = (float(w_price), round(1 - float(w_price), 2))
-    res = agent.run_agent(user_text, history or [], model_key, weights,
-                          prefs=prefs_of(region, guests, style, kosher, min_rating))
+    with tools.visitor_data(visitor_id(request)):
+        res = agent.run_agent(user_text, history or [], model_key, weights,
+                              prefs=prefs_of(region, guests, style, kosher, min_rating))
 
     if res.error:
         chat[-1] = {"role": "assistant", "content": f"⚠️ {res.error}"}
@@ -355,19 +363,29 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
            render_steps(res.steps, res.requests, model_key, res.recovered), approval)
 
 
-def decide(approved: bool, chat, history, pending):
+def decide(approved: bool, chat, history, pending, request: gr.Request = None):
     if not pending:
         return chat, history, None, gr.update(visible=False), "", gr.update()
-    text, history, out = agent.apply_decision(pending, approved, history or [])
-    chat = list(chat or []) + [{"role": "assistant", "content": text}]
     chart = gr.update()
-    if approved and out and "error" not in out:
-        chart = gr.update(value=render_budget_chart(tools.get_budget_status()), visible=True)
+    with tools.visitor_data(visitor_id(request)):
+        text, history, out = agent.apply_decision(pending, approved, history or [])
+        if approved and out and "error" not in out:
+            chart = gr.update(value=render_budget_chart(tools.get_budget_status()), visible=True)
+    chat = list(chat or []) + [{"role": "assistant", "content": text}]
     return chat, history, None, gr.update(visible=False), "", chart
 
 
+def approve(chat, history, pending, request: gr.Request):
+    return decide(True, chat, history, pending, request)
+
+
+def reject(chat, history, pending, request: gr.Request):
+    return decide(False, chat, history, pending, request)
+
+
 def rerank(w_price, last_rank, region, guests, style, kosher, min_rating):
-    """Weights or preferences changed: recompute the last ranking instantly (no model call)."""
+    """Weights or preferences changed: recompute the last ranking instantly (no model call).
+    It reads only the vendors, which are the same for everyone, so it does not need the visitor's database."""
     label = f"מחיר {float(w_price):.1f} · איכות {1 - float(w_price):.1f}"
     if not last_rank:
         return gr.update(), label
@@ -396,6 +414,8 @@ def build_ui() -> gr.Blocks:
                                    info="החלפת מודל היא שינוי בהגדרה בלבד (config.py)")
             side_new_btn = gr.Button("✨ שיחה חדשה", variant="secondary")
             gr.Markdown("הנתונים סינתטיים, לצורך פרויקט בקורס.\n\n"
+                        "🔒 התקציב כאן הוא רק שלכם: מה שתאשרו לא יופיע אצל אף אחד אחר. "
+                        "רענון הדף מתחיל מחדש עם תקציב נקי.\n\n"
                         "בשכבה החינמית האפליקציה \"נרדמת\" אחרי זמן בלי שימוש, והטעינה הראשונה יכולה "
                         "לקחת עשרות שניות.")
 
@@ -475,8 +495,8 @@ def build_ui() -> gr.Blocks:
                 respond, inputs, outputs, show_progress="minimal").then(show_approval_text, pending, approval_md)
 
         decide_out = [chatbot, history, pending, approval_box, status, budget_plot]
-        approve_btn.click(lambda c, h, p: decide(True, c, h, p), [chatbot, history, pending], decide_out)
-        reject_btn.click(lambda c, h, p: decide(False, c, h, p), [chatbot, history, pending], decide_out)
+        approve_btn.click(approve, [chatbot, history, pending], decide_out)
+        reject_btn.click(reject, [chatbot, history, pending], decide_out)
 
         for comp in (w_slider, *prefs_in):
             comp.change(rerank, [w_slider, last_rank, *prefs_in], [rank_html, w_label])

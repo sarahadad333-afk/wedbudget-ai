@@ -17,6 +17,8 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,23 @@ from typing import Any
 import db
 
 DATA_DIR = Path(os.getenv("WEDBUDGET_DATA_DIR", Path(__file__).resolve().parent / "data"))
+
+# the folder of the visitor whose request is running now (None = DATA_DIR: tests, evaluation, scripts)
+_visitor_dir: ContextVar[Path | None] = ContextVar("visitor_dir", default=None)
+
+
+@contextmanager
+def visitor_data(visitor_id: str):
+    """Inside this block every tool reads and writes the visitor's own database, not the shared one."""
+    token = _visitor_dir.set(db.visitor_dir(DATA_DIR, visitor_id))
+    try:
+        yield
+    finally:
+        _visitor_dir.reset(token)
+
+
+def data_dir() -> Path:
+    return _visitor_dir.get() or DATA_DIR
 
 CATEGORIES = ["venue", "catering", "dj", "photographer", "videographer", "bridal_dress",
               "groom_suit", "makeup", "hair", "magnets", "flowers_design", "invitations",
@@ -60,7 +79,7 @@ SIGNED_STATUSES = {"signed", "approved_by_user"}
 
 def _select(sql: str, params: tuple = ()) -> list[dict]:
     """Read query on a READ-ONLY connection (the read tools can never change the data)."""
-    return db.select(DATA_DIR, sql, params)
+    return db.select(data_dir(), sql, params)
 
 
 def all_vendors() -> list[dict]:
@@ -426,7 +445,7 @@ def record_expense_decision(category: str, vendor_id: str | None = None, final_p
         if "error" in c:
             return c
         # the ONLY write in the project: a separate read-write connection, used after the user clicked "אשר"
-        con = db.connect_write(DATA_DIR)
+        con = db.connect_write(data_dir())
         try:
             n = con.execute("SELECT COUNT(*) FROM expenses").fetchone()[0]
             row = {"expense_id": f"EXP-{n + 1:03d}", "category": category, "vendor_id": c["vendor_id"],
