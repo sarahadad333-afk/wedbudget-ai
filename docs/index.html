@@ -1,97 +1,312 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" data-theme="rose">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WedBudget AI – סוכן תקציב לחתונה</title>
-<!--
-  דף הנחיתה של הפרויקט (GitHub Pages). דף סטטי בלבד: הסוכן עצמו רץ ב-Hugging Face Spaces.
-  להפעלה: Settings > Pages > Source: Deploy from a branch > Branch: main, Folder: /docs > Save.
-  מה להשלים לפני ההגשה מסומן ב-"TODO".
--->
-<style>
-  :root { --ink:#1f2328; --muted:#59636e; --accent:#c2185b; --line:#e5e7eb; --bg:#fff; --soft:#fdf2f7; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI",Arial,sans-serif; color:var(--ink); background:var(--bg); line-height:1.6; }
-  header { background:var(--soft); border-bottom:1px solid var(--line); padding:48px 20px 36px; text-align:center; }
-  header h1 { margin:0 0 8px; font-size:2.2rem; }
-  header p { margin:0 auto; max-width:640px; color:var(--muted); font-size:1.1rem; }
-  .buttons { margin-top:22px; display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-  .btn { display:inline-block; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:600;
-         border:1px solid var(--accent); color:var(--accent); }
-  .btn.primary { background:var(--accent); color:#fff; }
-  main { max-width:860px; margin:0 auto; padding:24px 20px 60px; }
-  h2 { margin-top:40px; border-bottom:1px solid var(--line); padding-bottom:6px; }
-  .video { position:relative; padding-top:56.25%; background:#f3f4f6; border-radius:10px; overflow:hidden; }
-  .video iframe, .video .ph { position:absolute; inset:0; width:100%; height:100%; border:0; }
-  .video .ph { display:flex; align-items:center; justify-content:center; color:var(--muted); }
-  table { width:100%; border-collapse:collapse; margin-top:10px; }
-  th, td { border:1px solid var(--line); padding:8px 10px; text-align:right; vertical-align:top; }
-  th { background:#f9fafb; }
-  code { background:#f3f4f6; padding:1px 5px; border-radius:4px; direction:ltr; unicode-bidi:embed; }
-  ol li, ul li { margin-bottom:6px; }
-  footer { text-align:center; color:var(--muted); font-size:.9rem; padding:24px; border-top:1px solid var(--line); }
-</style>
+
+<script>
+/* ==========================================================================
+   הגדרות הדף. זה החלק היחיד שצריך לערוך.
+   כותבים רק בין שני הסימנים ` ` (או משנים מספר), ולא מוחקים פסיקים וסוגריים.
+   ========================================================================== */
+const PAGE = {
+
+  // צבע הדף: `rose` (ורוד, כמו האפליקציה), `gold` (זהב) או `sage` (ירוק מרווה)
+  theme: `rose`,
+
+  // הסרטון: רק הקוד שבסוף הקישור ביוטיוב. בקישור https://youtu.be/AbCdEfGhIjK הקוד הוא AbCdEfGhIjK
+  video: ``,
+
+  // הדוח: שם קובץ ה-PDF שהעליתם לתיקייה docs, למשל `report.pdf`
+  report: ``,
+
+  // תוצאות ההשוואה: correct = תשובות נכונות, total = מספר השאלות. האחוז ורווח וילסון מחושבים לבד.
+  results: [
+    { model: `Gemini 3.5 Flash-Lite`, provider: `Google AI Studio`, correct: 32, total: 33 },
+    { model: `Qwen 3.8 27B`,          provider: `Groq`,             correct: 29, total: 33 },
+  ],
+
+  // המודל שנבחר, ולמה
+  chosenModel: `Gemini 3.5 Flash-Lite`,
+  chosenWhy: `הוא ענה נכון על יותר שאלות, ולא נכשל אף פעם בהפעלת הכלים. אצל Qwen, 3 מתוך 4 הכישלונות היו קריאה לא תקינה לכלי.`,
+
+  // מה למדנו מהעבודה עם AI. show: true = מופיע בדף, show: false = מוסתר
+  insights: [
+    { show: true,
+      title: `המודל המציא ספקים`,
+      text: `בבדיקות חיות המודל ענה לפעמים בלי להפעיל כלי, עם ספקים ומחירים שלא קיימים. הוספנו בקוד בדיקה שזורקת תשובה כזאת ומחייבת אותו להפעיל כלי.` },
+    { show: true,
+      title: `הקוד מחשב, לא המודל`,
+      text: `כל סכום, חריגה ודירוג מחושבים בכלי שכתוב בקוד. המודל רק מסביר את התוצאה, וכך אפשר לבדוק כל מספר.` },
+    { show: true,
+      title: `ה-AI טעה בכיוון של המחוון`,
+      text: `במחוון של מחיר מול איכות, הזזה ימינה חיזקה את האיכות במקום את המחיר, כי הדף כתוב מימין לשמאל. תיקנו אחרי בדיקה של האפליקציה עצמה.` },
+    { show: false,
+      title: `סינון קשוח מדי`,
+      text: `כשסגנון ודירוג היו תנאי חובה, לפעמים נשארו פחות מ-3 ספקים. הפכנו אותם להעדפה: תמיד מוצגים 3, עם הסבר מה לא מתאים בדיוק.` },
+    { show: false,
+      title: `תקציב אחד לכולם`,
+      text: `בגרסה הראשונה הוצאה שמבקר אחד אישר הופיעה אצל כולם. עכשיו לכל מי שפותח את הדף יש תקציב נפרד.` },
+  ],
+
+  // צילומי מסך: מעלים לתיקייה docs קבצים בשמות האלה, וכותבים לכל אחד כיתוב
+  screenshots: [
+    { file: `screenshot-1.png`, caption: `התשובה להצעת מחיר: החריגה מהתקציב ושלושת הספקים המומלצים.` },
+    { file: `screenshot-2.png`, caption: `ההוצאה נרשמת רק אחרי לחיצה על "אשר".` },
+    { file: `screenshot-3.png`, caption: `הזוג בוחר מה חשוב לו, והדירוג משתנה בהתאם.` },
+  ],
+};
+/* ===================== סוף ההגדרות. מכאן והלאה לא צריך לגעת ===================== */
+</script>
+
+<meta name="description" content="סוכן מבוסס מודל שפה שבודק הצעת מחיר מספק לחתונה מול התקציב וממליץ על 3 הספקים הטובים ביותר.">
+<meta name="author" content="Sarah Hadad, Talia Plotnitzky">
+<meta property="og:title" content="WedBudget AI – סוכן תקציב לחתונה">
+<meta property="og:description" content="קיבלתם הצעת מחיר מספק לחתונה? הסוכן בודק אותה מול התקציב וממליץ על 3 חלופות.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💍</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700&family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="bulma.min.css">
+<link rel="stylesheet" href="template.css">
 </head>
 <body>
-<header>
-  <h1>💍 WedBudget AI</h1>
-  <p>"קיבלנו הצעת מחיר מספק לחתונה. לסגור איתו, או שיש אפשרות טובה יותר?"<br>
-     סוכן מבוסס מודל שפה שבודק את ההצעה מול התקציב וממליץ על 3 הספקים הטובים ביותר.</p>
-  <div class="buttons">
-    <!-- TODO: הקישור ל-Space אחרי ההעלאה ל-Hugging Face -->
-    <a class="btn primary" href="https://wedbudget-ai.onrender.com/">להדגמה חיה</a>
-    <a class="btn" href="https://github.com/sarahadad333-afk/wedbudget-ai">הקוד ב-GitHub</a>
+<main id="main-content">
+
+<!-- Title, authors, links -->
+<section class="hero main-hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop has-text-centered">
+      <h1 class="title is-1 publication-title">💍 WedBudget AI</h1>
+      <p class="tagline">"קיבלנו הצעת מחיר מספק לחתונה. לסגור איתו, או שיש אפשרות טובה יותר?"<br>
+        סוכן מבוסס מודל שפה שבודק את ההצעה מול התקציב וממליץ על 3 הספקים הטובים ביותר.</p>
+      <div class="is-size-5 publication-authors">
+        <span class="author-block">Sarah Hadad</span> · <span class="author-block">Talia Plotnitzky</span>
+      </div>
+      <p>פרויקט גמר בקורס מודלי שפה וסוכנים ממוחשבים, אוניברסיטת אריאל</p>
+      <div class="publication-links">
+        <span class="link-block"><a class="button is-normal is-rounded is-dark" href="https://wedbudget-ai.onrender.com/" target="_blank" rel="noopener">להדגמה החיה</a></span>
+        <span class="link-block"><a class="button is-normal is-rounded is-dark" href="https://github.com/sarahadad333-afk/wedbudget-ai" target="_blank" rel="noopener">הקוד ב-GitHub</a></span>
+        <span class="link-block" id="report-link"></span>
+      </div>
+      <p class="load-note">⏳ הטעינה הראשונה של ההדגמה יכולה לקחת כדקה, כי השרת החינמי נרדם כשלא משתמשים בו. זו לא תקלה.</p>
+    </div>
   </div>
-</header>
+</section>
 
-<main>
-  <h2>סרטון הדגמה (2 דקות)</h2>
-  <div class="video">
-    <!-- TODO: להחליף את ה-div הזה ב-iframe של הסרטון, למשל:
-         <iframe src="https://www.youtube.com/embed/VIDEO_ID" allowfullscreen></iframe> -->
-    <div class="ph">כאן יופיע סרטון ההדגמה</div>
+<!-- Demo video -->
+<section class="hero teaser">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3">סרטון הדגמה</h2>
+      <div class="publication-video" id="video"></div>
+    </div>
   </div>
+</section>
 
-  <h2>הבעיה</h2>
-  <p>כשמתכננים חתונה מקבלים עשרות הצעות מחיר, וקשה לדעת מה באמת משתלם. הסוכן שלנו משווה כל הצעה לתקציב ולספקים אחרים</p>
+<!-- Abstract -->
+<section class="hero is-light">
+  <div class="hero-body">
+    <div class="container is-max-desktop content">
+      <h2 class="title is-3">הבעיה</h2>
+      <p class="has-text-centered">כשמתכננים חתונה מקבלים עשרות הצעות מחיר, וקשה לדעת מה באמת משתלם. הסוכן שלנו משווה כל הצעה לתקציב ולספקים אחרים</p>
+    </div>
+  </div>
+</section>
 
-  <h2>איך זה עובד</h2>
-  <ol>
-    <li>המשתמש כותב בצ'אט, למשל: "קיבלנו הצעה מדי ג'יי רון לוי ב-9,500 ₪ במרכז".</li>
-    <li>הסוכן מפעיל כלים: בודק את יתרת התקציב, מדרג את הספקים באזור ומחשב את ההשפעה של ההצעה.</li>
-    <li>הסוכן עונה בעברית: האם ההצעה בתוך התקציב, איפה הספק מדורג, ו-3 החלופות הטובות.</li>
-    <li>אם בוחרים ספק, הסוכן מבקש לרשום את ההוצאה, אבל הרישום קורה <strong>רק אחרי לחיצה על "אשר"</strong>.</li>
-  </ol>
+<!-- Method -->
+<section class="hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop content">
+      <h2 class="title is-3">איך זה עובד</h2>
+      <ol>
+        <li>כותבים בצ'אט, למשל: "קיבלנו הצעה מדי ג'יי רון לוי ב-9,500 ₪ במרכז. לסגור איתו?"</li>
+        <li>הסוכן מפעיל כלים: בודק את יתרת התקציב, מדרג את הספקים באזור ומחשב את ההשפעה של ההצעה.</li>
+        <li>הסוכן עונה בעברית. בדוגמה הזאת: ההצעה חורגת מהתקציב ב-1,500 ₪, הספק מדורג אחרון מתוך 7 במרכז, ויש 3 חלופות טובות יותר.</li>
+        <li>אם בוחרים ספק, הסוכן מבקש לרשום את ההוצאה, אבל הרישום קורה <strong>רק אחרי לחיצה על "אשר"</strong>.</li>
+      </ol>
+      <h3 class="title is-5 mt-5">הכלים של הסוכן</h3>
+      <div class="table-scroll">
+      <table class="table is-bordered">
+        <thead><tr><th>כלי</th><th>מה הוא עושה</th><th>הרשאה</th></tr></thead>
+        <tbody>
+        <tr><td><code>get_budget_status</code></td><td>מתוכנן, הוצא ויתרה לכל קטגוריה</td><td>קריאה בלבד</td></tr>
+        <tr><td><code>rank_vendors</code></td><td>סינון ודירוג ספקים לפי מחיר ולפי איכות (החסם התחתון של רווח וילסון על הביקורות)</td><td>קריאה בלבד</td></tr>
+        <tr><td><code>calculate_budget_impact</code></td><td>היתרה והחריגה אם משלמים מחיר מסוים</td><td>קריאה בלבד</td></tr>
+        <tr><td><code>record_expense_decision</code></td><td>רישום הוצאה בבסיס הנתונים</td><td>כתיבה, רק אחרי אישור</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>הנתונים סינתטיים: 475 ספקים ב-25 קטגוריות. הכלים שקוראים מחוברים לבסיס הנתונים במצב קריאה בלבד, ולכן הוא דוחה כל ניסיון כתיבה שלהם.</p>
+    </div>
+  </div>
+</section>
 
-  <h2>הכלים של הסוכן</h2>
-  <table>
-    <tr><th>כלי</th><th>מה הוא עושה</th><th>הרשאה</th></tr>
-    <tr><td><code>get_budget_status</code></td><td>מתוכנן, הוצא ויתרה לכל קטגוריה</td><td>קריאה בלבד</td></tr>
-    <tr><td><code>rank_vendors</code></td><td>סינון ודירוג ספקים: ציון מחיר + החסם התחתון של רווח וילסון על הביקורות</td><td>קריאה בלבד</td></tr>
-    <tr><td><code>calculate_budget_impact</code></td><td>היתרה והחריגה אם משלמים מחיר מסוים</td><td>קריאה בלבד</td></tr>
-    <tr><td><code>record_expense_decision</code></td><td>רישום הוצאה בבסיס הנתונים</td><td>כתיבה, רק אחרי אישור המשתמש</td></tr>
-  </table>
-  <p>הנתונים (סינתטיים) נמצאים בבסיס נתונים SQLite עם אילוצים. הכלים שקוראים מתחברים במצב קריאה בלבד,
-     כך שבסיס הנתונים עצמו דוחה כל ניסיון כתיבה מהם.</p>
+<!-- Results -->
+<section class="hero is-light" id="results">
+  <div class="hero-body">
+    <div class="container is-max-desktop content">
+      <h2 class="title is-3">השוואת מודלים</h2>
+      <p>שני המודלים קיבלו את אותן <span id="n-questions"></span> שאלות: שאלות רגילות, מקרי קצה, ושאלות שצריך לסרב להן או לבקש בהן אישור.
+        תשובה נחשבת נכונה רק אם כל הערכים הנכונים מופיעים בה ואף ערך שגוי לא מופיע.</p>
+      <div class="chart" id="chart"></div>
+      <div class="table-scroll">
+      <table class="table is-bordered">
+        <thead><tr><th>מודל</th><th>תשובות נכונות</th><th>הצלחה</th><th>רווח וילסון 95%</th></tr></thead>
+        <tbody id="results-table"></tbody>
+      </table>
+      </div>
+      <p class="chosen"><strong>המודל שנבחר: <span id="chosen-model"></span>.</strong> <span id="chosen-why"></span> <span id="overlap"></span></p>
+    </div>
+  </div>
+</section>
 
-  <h2>השוואת מודלים</h2>
-  <p>הרצנו את אותו סט של 33 שאלות קבועות (רגילות, מקרי קצה, ושאלות שצריך לסרב להן או לבקש אישור) על שני מודלים,
-     כל שאלה בשיחה חדשה. תשובה נחשבת נכונה רק אם כל הערכים הנכונים מופיעים בה ואף ערך שגוי לא מופיע.</p>
-  <table>
-    <tr><th>מודל</th><th>תשובות נכונות</th><th>הצלחה</th><th>רווח וילסון 95%</th></tr>
-    <tr><td>Gemini 3.5 Flash-Lite</td><td>32/33</td><td>97%</td><td>[0.85, 0.99]</td></tr>
-    <tr><td>Qwen 3.8 27B (Groq)</td><td>29/33</td><td>88%</td><td>[0.73, 0.95]</td></tr>
-  </table>
-  <p>Gemini ענה נכון על יותר שאלות, אבל רווחי הסמך חופפים, ולכן אי אפשר לקבוע בוודאות שהוא טוב יותר.</p>
+<!-- Working with AI -->
+<section class="hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3">מה למדנו מהעבודה עם AI</h2>
+      <div class="cards" id="insights"></div>
+    </div>
+  </div>
+</section>
 
-  <h2>צילומי מסך</h2>
-  <!-- TODO: לשים קבצי תמונה בתיקייה docs/ ולהוסיף: <img src="screenshot.png" alt="..." style="width:100%"> -->
-  <p>יתווספו בקרוב.</p>
-
-  <h2>הצוות</h2>
-  <p>Sarah Hadad, Talia Plotnitzky. פרויקט בקורס מודלי שפה וסוכנים ממוחשבים, אוניברסיטת אריאל.</p>
+<!-- Screenshots -->
+<section class="hero is-light">
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <h2 class="title is-3">צילומי מסך</h2>
+      <div class="shots" id="screenshots"></div>
+    </div>
+  </div>
+</section>
 </main>
-<footer>WedBudget AI · הנתונים בפרויקט סינתטיים</footer>
+
+<footer class="footer">
+  <div class="container is-max-desktop content">
+    <p>WedBudget AI · כל הנתונים בפרויקט סינתטיים</p>
+    <p>הדף נבנה על בסיס התבנית <a href="https://github.com/eliahuhorwitz/Academic-project-page-template" target="_blank" rel="noopener">Academic Project Page Template</a>
+      של Eliahu Horwitz, שמבוססת על עמוד הפרויקט <a href="https://nerfies.github.io" target="_blank" rel="noopener">Nerfies</a>. התאמנו את העיצוב והתוכן לעברית ולפרויקט.<br>
+      הדף מופץ ברישיון <a rel="license noopener" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative Commons Attribution-ShareAlike 4.0</a>.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  // a typing mistake in the settings block: say so instead of showing half a page
+  if (typeof PAGE === "undefined") {
+    const warn = el("p", "settings-error", "יש טעות הקלדה בהגדרות שבראש הקובץ index.html, ולכן חלק מהדף לא מוצג.");
+    document.body.prepend(warn);
+    return;
+  }
+  document.documentElement.dataset.theme = PAGE.theme.trim();
+
+  // report
+  const report = PAGE.report.trim();
+  if (report) {
+    const a = el("a", "button is-normal is-rounded is-dark", "הדוח (PDF)");
+    a.href = report; a.target = "_blank"; a.rel = "noopener";
+    $("report-link").append(a);
+  } else {
+    $("report-link").append(el("span", "button is-normal is-rounded is-soon", "הדוח (PDF) יעלה בקרוב"));
+  }
+
+  // video: accepts the code alone or a full YouTube link
+  const raw = PAGE.video.trim();
+  const m = raw.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/)([\w-]{11})/) || raw.match(/^([\w-]{11})$/);
+  if (m) {
+    const f = el("iframe");
+    f.src = "https://www.youtube.com/embed/" + m[1];
+    f.title = "סרטון הדגמה של WedBudget AI";
+    f.allow = "encrypted-media; picture-in-picture; fullscreen";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    $("video").append(f);
+  } else {
+    $("video").append(el("div", "soon", "סרטון ההדגמה יעלה בקרוב"));
+  }
+
+  // results: same Wilson formula as tools.wilson_interval in the repo
+  const wilson = (c, n) => {
+    const z = 1.959964, p = c / n, d = 1 + z * z / n;
+    const mid = (p + z * z / (2 * n)) / d;
+    const half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+    return [Math.max(0, mid - half), Math.min(1, mid + half)];
+  };
+  const pct = (x) => Math.round(x * 100) + "%";
+  const rows = PAGE.results.map((r) => {
+    const [lo, hi] = wilson(r.correct, r.total);
+    return { ...r, rate: r.correct / r.total, lo, hi };
+  });
+  $("n-questions").textContent = Math.max(...rows.map((r) => r.total));
+
+  const start = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.lo)) * 10 - 0.5) / 10);
+  const x = (v) => ((v - start) / (1 - start)) * 100 + "%";
+  const ticks = [];
+  for (let t = 10; t >= Math.round(start * 10); t -= start < 0.5 ? 2 : 1) ticks.push(t / 10);
+  const at = (cls, v, text) => { const e = el("span", cls, text); e.style.left = x(v); return e; };
+
+  const chart = $("chart");
+  chart.append(el("div", "chart-title", "שיעור ההצלחה של כל מודל, עם רווח וילסון 95%"));
+  rows.forEach((r) => {
+    const row = el("div", "chart-row"), name = el("div", "chart-name", r.model), plot = el("div", "plot");
+    name.append(el("small", "", r.provider));
+    ticks.forEach((t) => plot.append(at("grid", t)));
+    const ci = at("ci", r.lo);
+    ci.style.width = ((r.hi - r.lo) / (1 - start)) * 100 + "%";
+    plot.append(ci, at("dot", r.rate), at("val", r.rate, pct(r.rate)), at("end", r.lo, pct(r.lo)), at("end", r.hi, pct(r.hi)));
+    plot.setAttribute("role", "img");
+    plot.setAttribute("aria-label", `${r.model}: ${pct(r.rate)}, רווח וילסון ${pct(r.lo)} עד ${pct(r.hi)}`);
+    plot.title = `${r.model}: ${r.correct}/${r.total} = ${pct(r.rate)} [${r.lo.toFixed(2)}, ${r.hi.toFixed(2)}]`;
+    row.append(name, plot);
+    chart.append(row);
+  });
+  const axis = el("div", "plot axis"), axisRow = el("div", "chart-row axis-row");
+  ticks.forEach((t) => axis.append(at("", t, pct(t))));
+  axisRow.append(el("div", "chart-name"), axis);
+  chart.append(axisRow, el("div", "chart-note",
+    "הנקודה היא שיעור ההצלחה, והקו הוא רווח הסמך." + (start > 0 ? ` הציר מתחיל ב-${pct(start)}.` : "")));
+
+  rows.forEach((r) => {
+    const tr = el("tr");
+    tr.append(el("td", "", r.model));
+    [`${r.correct}/${r.total}`, pct(r.rate), `[${r.lo.toFixed(2)}, ${r.hi.toFixed(2)}]`].forEach((t) => {
+      const td = el("td"); td.append(el("span", "num", t)); tr.append(td);
+    });
+    $("results-table").append(tr);
+  });
+  const overlap = Math.max(...rows.map((r) => r.lo)) <= Math.min(...rows.map((r) => r.hi));
+  $("overlap").textContent = overlap
+    ? "רווחי הסמך של המודלים חופפים, ולכן ההבדל ביניהם יכול להיות מקרי."
+    : "רווחי הסמך של המודלים לא חופפים, ולכן סביר שההבדל ביניהם אמיתי.";
+  $("chosen-model").textContent = PAGE.chosenModel;
+  $("chosen-why").textContent = PAGE.chosenWhy;
+
+  // insights
+  PAGE.insights.filter((t) => t.show).forEach((t) => {
+    const card = el("article", "card-tip");
+    card.append(el("h3", "", t.title), el("p", "", t.text));
+    $("insights").append(card);
+  });
+
+  // screenshots: a file that was not uploaded yet shows a placeholder
+  PAGE.screenshots.forEach((s) => {
+    const fig = el("figure", "shot"), img = el("img");
+    img.alt = s.caption;
+    img.onerror = () => img.replaceWith(el("div", "soon", "צילום המסך יעלה בקרוב"));
+    img.src = s.file;
+    fig.append(img, el("figcaption", "", s.caption));
+    $("screenshots").append(fig);
+  });
+})();
+</script>
 </body>
 </html>
