@@ -122,15 +122,23 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .steps pre, .steps code { direction: ltr !important; text-align: left !important; font-size: 11px !important; }
 
 /* tables and cards */
+.wb-scroll { overflow-x: auto; max-width: calc(100vw - 48px); }   /* a phone scrolls the table sideways; a laptop shows all of it */
 .wb-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; direction: rtl;
   border-radius: 9px; overflow: hidden; box-shadow: 0 2px 7px rgba(0,0,0,0.06); background: #fff; }
-.wb-table th, .wb-table td { padding: 7px 8px; border-bottom: 1px solid #f1e4e7; text-align: right; }
-.wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600; border-bottom: 2px solid var(--wb-gold); }
-.wb-table tbody tr:nth-child(even) td { background: #fffafb; }
-.wb-table tr.excluded td { color: #9a9a9a; background: #f6f6f6 !important; }
+.gradio-container .wb-table th, .gradio-container .wb-table td { padding: 7px 8px; border: none;
+  border-bottom: 1px solid #f1e4e7; text-align: right; line-height: 1.45; vertical-align: middle; }
+.gradio-container .wb-table th { background: var(--wb-rose); color: #fff; font-weight: 600;
+  border-bottom: 2px solid var(--wb-gold); }
+.wb-table small { display: block; font-size: 11.5px; font-weight: 400; color: #7d6a70; }
+.wb-table th small { color: #fbe9ee; }
+.wb-table .nw { white-space: nowrap; }
+.wb-table tr.excluded td { color: #8a8a8a; background: #f6f6f6 !important; }
 .wb-table tr.partial td { color: #7d6a70; }
 .wb-table tr.quoted td { background: #fff1db !important; }
 .wb-table tr.top1 td { font-weight: 700; background: #e9f7ee !important; }
+/* a note is a full-width line under its vendor, so it is never cut */
+.gradio-container .wb-table tr.noted td { border-bottom: none; padding-bottom: 2px; }
+.gradio-container .wb-table tr.note td { font-weight: 400; color: var(--wb-rose-dark); padding-top: 0; }
 .wb-note { font-size: 13px; color: #5b4048; margin: 7px 0; line-height: 1.6; }
 .wb-card { border: 1px solid #f3dde3; border-radius: 12px; padding: 12px; direction: rtl; background: #fff;
   box-shadow: 0 4px 9px rgba(181,84,111,0.08); font-size: 14px; }
@@ -187,17 +195,15 @@ def render_combinations(res: dict) -> str:
     for c in res["combinations"]:
         verdict = f"❗ חריגה של {_ils(c['overrun'])}" if c["over_budget"] else f"✅ נשאר {_ils(c['left'])}"
         rows.append(_row("top1" if c["rank"] == 1 else "quoted",
-                         [f"שילוב {c['rank']}", "", "", _ils(c["total_cost"]), "", "", "", verdict]))
+                         [f"שילוב {c['rank']}", "", _nw(_ils(c["total_cost"])), "", _nw(verdict)]))
         for v in c["vendors"]:
-            price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
             note = f"לא בדיוק מה שביקשתם: {v['not_ideal']}" if v.get("not_ideal") else ""
-            rows.append(_row("", [_he_cat(v["category"]), v["name"], v["vendor_id"], price, v["avg_rating"],
-                                  v["review_count"], _he_style(v["style"]), note]))
-    cols = ["קטגוריה", "ספק", "מזהה", "מחיר כולל", "⭐ דירוג", "ביקורות", "סגנון", "הערה"]
+            rows.append(_row("", [_he_cat(v["category"]), _vendor_cell(v), _price_cell(v),
+                                  _nw(f"{v['avg_rating']} ⭐", f"{v['review_count']} ביקורות"), note]))
+    cols = ["קטגוריה", "ספק", "מחיר כולל", "דירוג", "הערה"]
     foot = ("<div class='wb-note'>קודם שילובים בתוך התקציב, אחר כך מי שהכי מתאים למה שביקשתם, ואז ציון: משקל מחיר × "
             "קרבה לתקציב + משקל איכות × ממוצע ציוני האיכות. ספקים עם מעט ביקורות לא נכללים.</div>")
-    return (head + "<table class='wb-table'><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols) +
-            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>" + foot)
+    return head + _table(cols, rows) + foot
 
 
 def render_rank_table(res: dict) -> str:
@@ -222,8 +228,8 @@ def render_rank_table(res: dict) -> str:
         filt.append(f"דירוג {f['min_rating']}⭐ ומעלה")
     head = (f"<div class='wb-note'>{title} · {' · '.join(filt)} · משקלים: מחיר {w['w_price']}, "
             f"איכות {w['w_quality']}</div>")
-    cols = ["#", "ספק", "מזהה", "אזור", "מחיר כולל", "⭐ דירוג", "ביקורות", "% חיוביות", "סגנון", "מה כלול",
-            "ציון מחיר", "ציון איכות (וילסון)", "ציון כולל", "הערה"]
+    cols = ["#", "ספק", "מחיר כולל", "דירוג", "מה כלול", "ציון מחיר", _two_lines("ציון איכות", "וילסון"), "ציון כולל"]
+    show_region = not f["region"]        # with a region filter all the rows are from the same region
     rows = []
     top_ids = {v["vendor_id"] for v in res["top"]}
     quoted_ids = {m["vendor_id"] for m in res.get("quote_vendor_matches", [])}
@@ -239,12 +245,12 @@ def render_rank_table(res: dict) -> str:
             notes.append(f"לא בדיוק מה שביקשתם: {v['not_ideal']}")
         if v.get("low_confidence"):
             notes.append("⚠️ מעט ביקורות, הציון לא אמין")
-        price = _ils(v["total_price"]) + (f" ({v['price']} ₪ למנה)" if v["price_type"] == "per_guest" else "")
         cls = ("top1" if v["rank"] == 1 else "") if in_top else "quoted" if v["vendor_id"] in quoted_ids else "partial"
-        rows.append(_row(cls, [v["rank"], v["name"], v["vendor_id"], _he_region(v["region"]), price,
-                               v.get("avg_rating", ""), v["review_count"], f"{v['positive_rate']:.0%}",
-                               _he_style(v.get("style")), v.get("includes", ""), v["price_score"],
-                               v["quality_score"], v["total_score"], " · ".join(notes)]))
+        rows.append(_row(cls, [v["rank"], _vendor_cell(v, show_region), _price_cell(v),
+                               _nw(f"{v.get('avg_rating', '')} ⭐", f"{v['review_count']} ביקורות",
+                                   f"{v['positive_rate']:.0%} חיוביות"),
+                               v.get("includes", ""), v["price_score"], v["quality_score"], v["total_score"]],
+                         " · ".join(notes)))
     reasons = {"region": lambda e: f"נפסל: האזור {_he_region(e['region'])}",
                "max_price": lambda e: f"נפסל: המחיר מעל {_ils(f['max_price'])}",
                "capacity": lambda e: f"נפסל: לא מתאים ל-{f['guests']} אורחים",
@@ -252,23 +258,56 @@ def render_rank_table(res: dict) -> str:
     hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
     for e in res["excluded"]:
         reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)
-        rows.append(_row("excluded", ["-", e["name"], e["vendor_id"], _he_region(e["region"]),
-                                      _ils(e["total_price"]), "", "", "", "", "", "", "", "", reason]))
+        rows.append(_row("excluded", ["-", _vendor_cell(e, show_region), _nw(_ils(e["total_price"])),
+                                      "", "", "", "", ""], reason))
     if not res["top"]:
         head += "<div class='wb-note'>❗ אין אף ספק שעומד בסינון הזה.</div>"
-    table = ("<table class='wb-table'><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols) +
-             "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
     if hidden:
         head += f"<div class='wb-note'>{hidden} ספקים מאזורים אחרים לא מוצגים.</div>"
     foot = ("<div class='wb-note'>ציון מחיר = המחיר הזול ביותר חלקי מחיר הספק. ציון איכות = החסם התחתון של "
             "רווח וילסון 95% על אחוז הביקורות החיוביות. ציון כולל = משקל מחיר × ציון מחיר + משקל איכות × ציון איכות. "
             "סגנון ודירוג מינימלי לא פוסלים ספק: מי שלא מתאים בדיוק מופיע אחרי המתאימים, עם הערה. "
             "אפשר לשנות את המשקלים בחלונית \"מה חשוב לנו\".</div>")
-    return head + table + foot
+    return head + _table(cols, rows) + foot
 
 
-def _row(cls: str, cells: list) -> str:
-    return f"<tr class='{cls}'>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in cells) + "</tr>"
+class _Html(str):
+    """A table cell that is already escaped HTML."""
+
+
+def _two_lines(main, *small) -> _Html:
+    """A main line, with smaller lines under it."""
+    return _Html(html.escape(str(main)) + "".join(f"<small>{html.escape(str(x))}</small>" for x in small if x))
+
+
+def _nw(main, *small) -> _Html:
+    return _Html(f"<div class='nw'>{_two_lines(main, *small)}</div>")
+
+
+def _vendor_cell(v: dict, show_region: bool = False) -> _Html:
+    details = [_he_region(v["region"]) if show_region else "", _he_style(v.get("style")).strip("-")]
+    return _two_lines(v["name"], v["vendor_id"], " · ".join(d for d in details if d))
+
+
+def _price_cell(v: dict) -> _Html:
+    return _nw(_ils(v["total_price"]), f"{v['price']} ₪ למנה" if v["price_type"] == "per_guest" else "")
+
+
+def _cell(c) -> str:
+    return c if isinstance(c, _Html) else html.escape(str(c))
+
+
+def _table(cols: list, rows: list[str]) -> str:
+    return ("<div class='wb-scroll'><table class='wb-table'><thead><tr>" + "".join(f"<th>{_cell(c)}</th>" for c in cols) +
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
+
+
+def _row(cls: str, cells: list, note: str = "") -> str:
+    """One table row, and under it a full-width line for the note, if there is one."""
+    row = f"<tr class='{cls}{' noted' if note else ''}'>" + "".join(f"<td>{_cell(c)}</td>" for c in cells) + "</tr>"
+    if note:
+        row += f"<tr class='{cls} note'><td></td><td colspan='{len(cells) - 1}'>{html.escape(note)}</td></tr>"
+    return row
 
 
 def render_budget_chart(res: dict):
