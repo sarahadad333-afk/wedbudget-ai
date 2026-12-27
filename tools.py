@@ -338,6 +338,7 @@ def _rank_combinations(categories: list[str], total_budget, filters: dict) -> di
     best = sorted(itertools.product(*pools), key=lambda combo: (*order(combo), [v["vendor_id"] for v in combo]))[:3]
     keys = ["category", "vendor_id", "name", "total_price", "price", "price_type", "avg_rating", "review_count", "style",
             "kosher", "max_guests", "quality_score", "not_ideal", "includes"]
+    signed_he = ", ".join(CATEGORY_HE[s["category"]] for s in signed)
     combinations = []
     for i, combo in enumerate(best, start=1):
         cost = sum(v["total_price"] for v in combo)
@@ -353,8 +354,8 @@ def _rank_combinations(categories: list[str], total_budget, filters: dict) -> di
         "message": "Present all the combinations in this order, short (up to 120 words in all). Per combination: the "
                    "vendor names with prices, then total_cost, and left or overrun exactly as given (do not compute). "
                    "Give a vendor's rating, and why it is not_ideal, only the first time it appears. "
-                   + ("Say kindly that these categories already have a signed vendor in the couple's budget plan, so "
-                      "another one is an additional expense." if signed else ""),
+                   + (f"Say kindly that ONLY this category already has a signed vendor: {signed_he}. Another one there is "
+                      "an additional expense. The other categories have no signed vendor." if signed else ""),
     }
 
 

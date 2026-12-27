@@ -237,6 +237,7 @@ def test_combinations_hand_values():
     first = next(c for c in r["combinations"] if [v["vendor_id"] for v in c["vendors"]] == ["VEN-018", "CAT-003", "DJ-006"])
     assert (first["total_cost"], first["left"], first["overrun"], first["over_budget"]) == (98100, 6900, 0, False)
     assert r["already_signed"] == [{"category": "venue", "signed_vendor": "VEN-003"}]
+    assert "signed vendor: אולם. " in r["message"]                         # not the catering and the DJ
 
 
 def test_combinations_keep_the_must_haves():
