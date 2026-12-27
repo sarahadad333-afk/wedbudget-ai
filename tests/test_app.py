@@ -38,3 +38,31 @@ def test_table_keeps_the_scores_and_escapes_text():
     assert "<b>x</b>" not in html and "&lt;b&gt;x" in html
     assert "<small>מרכז" not in html                              # the region is in the title
     assert "<small>מרכז" in app.render_rank_table(tools.rank_vendors("dj"))
+
+
+def test_stray_foreign_letters_are_removed_from_the_answer():
+    assert app.without_foreign_letters("מקום 7 מתוך דיג'\u10d4ייז") == "מקום 7 מתוך דיג'ייז"
+    assert app.without_foreign_letters("צלם\u0430 ו\u4e2dאלבום") == "צלם ואלבום"
+    clean = "💍 1. **די ג'יי** (`DJ-002`) – 7,200 ₪ | 4.8 ⭐️ ⚠️ ℹ️ שָׁלוֹם, café"
+    assert app.without_foreign_letters(clean) == clean
+    russian = "\u041f\u0440\u0438\u0432\u0435\u0442"               # an answer in another language is not emptied
+    assert app.without_foreign_letters(russian) == russian
+
+
+def test_chat_shows_the_cleaned_answer(monkeypatch):
+    result = app.agent.AgentResult(answer="דיג'\u10d4ייז במרכז")
+    monkeypatch.setattr(app.agent, "run_agent", lambda *a, **k: result)
+    *_, last = app.respond("שאלה", [], [], app.DEFAULT_MODEL, 0.5, None, None, "", None, "", "", 0)
+    assert last[0][-1]["content"] == "דיג'ייז במרכז"
+
+
+def test_included_column_joins_package_and_extras_without_repeating():
+    html = app.render_rank_table(tools.rank_vendors("dj", "center"))
+    # DJ-002: its extras also list lighting and sound, which the package already has
+    assert "5 שעות, הגברה, תאורה ומסך<small>ועוד: פלייליסט אישי, פגישת תכנון</small>" in html
+    assert app._includes_cell({"package_desc": "4 שעות, הגברה", "includes": "הגברה"}) == "4 שעות, הגברה"
+
+
+def test_chart_legend_is_above_the_bars():
+    legend = app.render_budget_chart(tools.get_budget_status("dj")).layout.legend
+    assert legend.y == 1 and legend.yanchor == "bottom"           # below, it hid the numbers of the axis

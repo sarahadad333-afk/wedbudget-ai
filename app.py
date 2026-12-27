@@ -10,6 +10,7 @@ import html
 import json
 import logging
 import os
+import unicodedata
 import uuid
 
 import gradio as gr
@@ -172,6 +173,21 @@ def _ils(x) -> str:
     return f"\u2066{x:,.0f} ₪\u2069" if isinstance(x, (int, float)) else "-"
 
 
+def _is_foreign(ch: str) -> bool:
+    """A letter (or a vowel mark) that is neither Hebrew nor Latin. Digits, punctuation, ₪ and emoji are not letters."""
+    return unicodedata.category(ch)[0] in "LM" and not unicodedata.name(ch, "").startswith(
+        ("HEBREW", "LATIN", "COMBINING", "VARIATION SELECTOR", "INFORMATION SOURCE"))     # the last three: emoji parts
+
+
+def without_foreign_letters(text: str) -> str:
+    """The answer without stray letters that models sometimes mix into a Hebrew word (e.g. a Georgian one)."""
+    foreign = sum(map(_is_foreign, text))
+    hebrew = sum("\u05d0" <= ch <= "\u05ea" for ch in text)
+    if foreign >= hebrew:        # nothing to clean, or an answer that is really in another language
+        return text
+    return "".join(ch for ch in text if not _is_foreign(ch))
+
+
 def _he_cat(c: str) -> str:
     return tools.CATEGORY_HE.get(c, c)
 
@@ -249,7 +265,7 @@ def render_rank_table(res: dict) -> str:
         rows.append(_row(cls, [v["rank"], _vendor_cell(v, show_region), _price_cell(v),
                                _nw(f"{v.get('avg_rating', '')} ⭐", f"{v['review_count']} ביקורות",
                                    f"{v['positive_rate']:.0%} חיוביות"),
-                               v.get("includes", ""), v["price_score"], v["quality_score"], v["total_score"]],
+                               _includes_cell(v), v["price_score"], v["quality_score"], v["total_score"]],
                          " · ".join(notes)))
     reasons = {"region": lambda e: f"נפסל: האזור {_he_region(e['region'])}",
                "max_price": lambda e: f"נפסל: המחיר מעל {_ils(f['max_price'])}",
@@ -289,6 +305,15 @@ def _vendor_cell(v: dict, show_region: bool = False) -> _Html:
     return _two_lines(v["name"], v["vendor_id"], " · ".join(d for d in details if d))
 
 
+def _includes_cell(v: dict) -> _Html:
+    """The package, and under it the extras that the package text does not already mention."""
+    package = v.get("package_desc") or ""
+    extras = [x for x in (v.get("includes") or "").split(", ") if x and x not in package]
+    if not package:
+        return _two_lines(", ".join(extras))
+    return _two_lines(package, f"ועוד: {', '.join(extras)}" if extras else "")
+
+
 def _price_cell(v: dict) -> _Html:
     return _nw(_ils(v["total_price"]), f"{v['price']} ₪ למנה" if v["price_type"] == "per_guest" else "")
 
@@ -322,13 +347,15 @@ def render_budget_chart(res: dict):
     fig.add_bar(y=labels, x=[c["spent"] for c in cats], name="הוצא / נסגר", orientation="h",
                 marker_color=C_SPENT,
                 hovertemplate="%{y}<br>הוצא: %{x:,.0f} ₪<extra></extra>")
-    title = "מתוכנן מול הוצא לפי קטגוריה"
+    title = "מתוכנן מול הוצא לפי קטגוריה"           # shown right to left, or the last ₪ jumps to the wrong side
     if "total" in res:
         t = res["total"]
-        title += f" · סה\"כ נשאר {t['remaining']:,} ₪ מתוך {t['planned']:,} ₪"
-    fig.update_layout(title=title, barmode="group", bargap=0.25, bargroupgap=0.05,
-                      height=max(260, 42 * len(cats) + 120), margin=dict(l=10, r=10, t=50, b=30),
-                      legend=dict(orientation="h", y=-0.12), plot_bgcolor="white",
+        title += f" · סה\"כ נשאר {_ils(t['remaining'])} מתוך {_ils(t['planned'])}"
+    fig.update_layout(title=f"\u2067{title}\u2069", barmode="group", bargap=0.25, bargroupgap=0.05,
+                      height=max(270, 42 * len(cats) + 150), margin=dict(l=30, r=10, t=85, b=30),
+                      font=dict(family="Rubik, Arial, sans-serif", size=13),
+                      # above the bars: under them its white box covered the numbers of the axis
+                      legend=dict(orientation="h", y=1, yanchor="bottom", x=1, xanchor="right"), plot_bgcolor="white",
                       xaxis=dict(gridcolor="#e7e7e7", tickformat=",.0f", ticksuffix=" ₪"),
                       yaxis=dict(autorange="reversed", side="right"))
     return fig
@@ -415,7 +442,7 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
                render_steps(res.steps, res.requests, model_key, res.recovered), gr.update(visible=False))
         return
 
-    chat[-1] = {"role": "assistant", "content": res.answer}
+    chat[-1] = {"role": "assistant", "content": without_foreign_letters(res.answer)}
 
     rank_html, chart, impact_html = no, no, no
     for s in res.steps:
