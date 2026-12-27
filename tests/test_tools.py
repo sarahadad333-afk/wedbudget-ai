@@ -182,3 +182,18 @@ def test_planner_and_dress_prices_differ():
     import statistics
     med = lambda c: statistics.median(float(v["price"]) for v in _vendors() if v["category"] == c)
     assert med("wedding_planner") != med("bridal_dress")
+
+
+def test_no_vendor_with_a_high_rating_offers_the_closest_one():
+    # north + boho has one photographer, rated 4.2; the 3 others in the north have another style
+    r = tools.rank_vendors("photographer", "north", style="boho", min_rating=4.5)
+    assert r["top"] == []
+    assert [(v["vendor_id"], v["avg_rating"]) for v in r["closest_below_min_rating"]] == [("PHO-016", 4.2)]
+    assert "4.5" in r["message"]
+    assert r["excluded_summary"] == "3 בסגנון אחר, 1 עם דירוג נמוך מ-4.5"
+
+
+def test_closest_below_min_rating_only_when_nobody_matches():
+    r = tools.rank_vendors("photographer", "north", min_rating=4.5)
+    assert r["top"] and "closest_below_min_rating" not in r
+    assert "excluded_summary" not in tools.rank_vendors("photographer", "north")

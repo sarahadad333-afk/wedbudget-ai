@@ -66,6 +66,9 @@ body, gradio-app { background: var(--wb-ivory) !important; }
 .gradio-container input { direction: rtl; text-align: right; }
 /* sliders: Gradio prints min on the left and max on the right, so the handle must run the same way */
 .gradio-container input[type="range"] { direction: ltr; }
+/* labels and titles: the question mark and the emoji belong on the Hebrew side */
+.gradio-container [data-testid="block-info"], .gradio-container .label-wrap > span:first-child { direction: rtl; }
+.gradio-container fieldset label { gap: 6px; }
 /* dropdowns: Gradio puts the arrow on the right, on top of the Hebrew text, so it moves to the left */
 .gradio-container .wrap-inner .icon-wrap { right: auto !important; left: 10px !important; }
 .gradio-container .wrap-inner input { padding-left: 32px !important; }
@@ -218,7 +221,7 @@ def render_rank_table(res: dict) -> str:
                "capacity": lambda e: f"נפסל: לא מתאים ל-{f['guests']} אורחים",
                "style": lambda e: "נפסל: סגנון אחר",
                "kosher": lambda e: "נפסל: רמת כשרות",
-               "min_rating": lambda e: "נפסל: דירוג נמוך מהמבוקש"}
+               "min_rating": lambda e: f"נפסל: דירוג נמוך מ-{f['min_rating']:g}"}
     hidden = res.get("excluded_other_regions", 0)        # vendors from other regions are only counted
     for e in res["excluded"]:
         reason = reasons.get(e["reason_code"], lambda e: "נפסל")(e)

@@ -173,6 +173,14 @@ def _exclusion(v: dict, item: dict, region, max_price, style, kosher, min_rating
     return None
 
 
+def _excluded_summary(excluded: list[dict], min_rating) -> str:
+    """Ready Hebrew text with the number of excluded vendors per reason, so the model does not count by itself."""
+    texts = {"max_price": "מעל המחיר המקסימלי", "capacity": "בקיבולת קטנה ממספר האורחים", "style": "בסגנון אחר",
+             "kosher": "ברמת כשרות אחרת", "min_rating": f"עם דירוג נמוך מ-{min_rating:g}" if min_rating else ""}
+    codes = [e["reason_code"] for e in excluded]
+    return ", ".join(f"{codes.count(c)} {text}" for c, text in texts.items() if c in codes)
+
+
 def kosher_relevant(category: str) -> bool:
     """True for categories where kosher matters (food, venues, events); False for DJ, photographer..."""
     return bool(_select("SELECT 1 FROM vendors WHERE category = ? AND kosher != 'not_relevant' LIMIT 1", (category,)))
@@ -328,8 +336,21 @@ def rank_vendors(category: str, region: str | None = None, max_price: float | No
                           "total_price": e["total_price"], "reason_code": e["reason_code"], "reason": e["reason"]}
                          for e in excluded if e["reason_code"] != "region"],
         }
+        if result["excluded"]:
+            result["excluded_summary"] = _excluded_summary(excluded, min_rating)
         if not candidates:
             result["message"] = "No vendors match these filters."
+            below = [e for e in excluded if e["reason_code"] == "min_rating"]   # failed only the minimum rating
+            if below:
+                below.sort(key=lambda e: (-e["avg_rating"], -e["review_count"], e["vendor_id"]))
+                result["closest_below_min_rating"] = [
+                    {**{k: e[k] for k in ("vendor_id", "name", "region", "total_price", "review_count", *PROFILE_KEYS)},
+                     "low_confidence": e["review_count"] < LOW_CONFIDENCE_REVIEWS}
+                    for e in below[:top_k]]
+                result["message"] = (
+                    f"No vendor that fits the other filters has a rating of {min_rating:g} or more. Tell the couple that "
+                    f"you looked for {min_rating:g} stars or more and nobody met it, then offer closest_below_min_rating "
+                    "with their real ratings. Do not say that you lowered a rating requirement.")
 
         if quote_vendor_name:
             q = _normalize_name(quote_vendor_name)
@@ -490,7 +511,8 @@ TOOL_SCHEMAS = [
                        "rating, capacity for the guests) and rank them with a fixed score: price score + Wilson lower "
                        "bound of positive reviews. Returns the top vendors with their full vendor page (star rating, "
                        "years of experience, style, kosher, capacity, deposit, cancellation policy, what is included, "
-                       "what couples say), excluded vendors with reasons, and low_confidence flags. Use "
+                       "what couples say), excluded vendors with reasons (excluded_summary "
+                       "is ready Hebrew text with the counts: use it, do not count), and low_confidence flags. Use "
                        "quote_vendor_name to locate a specific vendor.",
         "parameters": {"type": "object", "properties": {
             "category": _category,
@@ -506,7 +528,9 @@ TOOL_SCHEMAS = [
                       "mediterranean=ים תיכוני."},
             "kosher": {"type": "string", "enum": KOSHER_LEVELS, "description": "Minimum kosher level: regular=כשר, "
                        "mehadrin=כשר למהדרין. Only for food, venues and events."},
-            "min_rating": {"type": "number", "description": "Minimum average star rating (1-5)."},
+            "min_rating": {"type": "number", "description": "Minimum average star rating (1-5). If the "
+                           "couple asks for a high rating without a number, use 4.5 and tell them that you looked for "
+                           "4.5 stars or more."},
         }, "required": ["category"]},
     }},
     {"type": "function", "function": {
