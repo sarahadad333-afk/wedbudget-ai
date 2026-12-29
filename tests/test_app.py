@@ -66,3 +66,10 @@ def test_included_column_joins_package_and_extras_without_repeating():
 def test_chart_legend_is_above_the_bars():
     legend = app.render_budget_chart(tools.get_budget_status("dj")).layout.legend
     assert legend.y == 1 and legend.yanchor == "bottom"           # below, it hid the numbers of the axis
+
+
+def test_chat_window_expands_and_shrinks_back():
+    expanded, chat, button = app.toggle_chat(False)
+    assert expanded is True and chat["height"] == "auto" and button["value"] == app.SHRINK_LABEL
+    expanded, chat, button = app.toggle_chat(expanded)
+    assert expanded is False and chat["height"] == app.CHAT_HEIGHT and button["value"] == app.EXPAND_LABEL
