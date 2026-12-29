@@ -49,7 +49,7 @@ def make_client(model_key: str) -> tuple[Any, str]:
     api_key = os.getenv(cfg["api_key_env"])
     if not api_key:
         raise AgentError(f"חסר מפתח API עבור {model_key}. הגדירו את {cfg['api_key_env']} "
-                         "בקובץ .env (או ב-Secrets של Hugging Face Spaces).")
+                         "בקובץ .env (או ב-Environment של Render).")
     client = openai.OpenAI(api_key=api_key, base_url=cfg["base_url"], timeout=REQUEST_TIMEOUT, max_retries=1)
     return client, cfg["model"]
 
@@ -70,7 +70,7 @@ def friendly_api_error(e: Exception, model_name: str) -> str:
     if isinstance(e, openai.BadRequestError):
         details = f"{e} {getattr(e, 'body', '')}".lower()
         if "api key" in details or "api_key" in details:   # Gemini answers 400 for a bad key
-            return "המפתח של הספק לא תקין. בדקו את המפתח בקובץ .env (או ב-Secrets של Hugging Face)."
+            return "המפתח של הספק לא תקין. בדקו את המפתח בקובץ .env (או ב-Environment של Render)."
         if "tool_use_failed" in details or "tool call" in details:
             return "המודל יצר קריאה לא תקינה לכלי. נסו לנסח את השאלה מחדש, או להחליף מודל."
         return "הספק דחה את הבקשה (שגיאה 400). נסו לנסח מחדש או להתחיל שיחה חדשה."
