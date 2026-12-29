@@ -10,6 +10,7 @@ import html
 import json
 import logging
 import os
+import re
 import unicodedata
 import uuid
 
@@ -24,6 +25,7 @@ import tools  # noqa: E402
 from config import DEFAULT_MODEL, MODELS  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("wedbudget.app")
 
 EXAMPLES = [
     "קיבלנו הצעה מדי ג'יי רון לוי ב-9,500 ₪ במרכז. לסגור איתו או שיש משהו טוב יותר?",
@@ -157,6 +159,18 @@ THEME = gr.themes.Soft(
     font=[gr.themes.GoogleFont("Rubik"), "Arial", "sans-serif"],
 ).set(body_background_fill="#fffdf9", block_background_fill="#ffffff", block_border_color="#f3dde3")
 
+# The page is designed only for a light background. Gradio follows the visitor's system, and in dark mode the text of
+# our white tables was almost invisible, so the "dark" class is removed whenever Gradio adds it.
+LIGHT_ONLY_HEAD = """
+<script>
+(() => {
+  const light = () => document.body.classList.contains("dark") && document.body.classList.remove("dark");
+  light();
+  new MutationObserver(light).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+})();
+</script>
+"""
+
 # decorative falling snowflakes: (left %, size px, fall seconds, delay seconds)
 _FLAKES = [(4, 27, 14, 0), (12, 20, 18, 4), (20, 34, 16, 9), (29, 22, 20, 2), (37, 29, 15, 11),
            (46, 20, 19, 6), (54, 32, 17, 1), (63, 24, 21, 8), (71, 31, 16, 13), (79, 20, 18, 3),
@@ -215,7 +229,7 @@ def render_combinations(res: dict) -> str:
                          [f"שילוב {c['rank']}", "", _nw(_ils(c["total_cost"])), "", _nw(verdict)]))
         for v in c["vendors"]:
             note = f"לא בדיוק מה שביקשתם: {v['not_ideal']}" if v.get("not_ideal") else ""
-            rows.append(_row("", [_he_cat(v["category"]), _vendor_cell(v), _price_cell(v),
+            rows.append(_row("", [_two_lines(_he_cat(v["category"]), _venue_capacity(v)), _vendor_cell(v), _price_cell(v),
                                   _nw(f"{v['avg_rating']} ⭐", f"{v['review_count']} ביקורות"), note]))
     cols = ["קטגוריה", "ספק", "מחיר כולל", "דירוג", "הערה"]
     foot = ("<div class='wb-note'>קודם שילובים בתוך התקציב, אחר כך מי שהכי מתאים למה שביקשתם, ואז ציון: משקל מחיר × "
@@ -306,9 +320,17 @@ def _vendor_cell(v: dict, show_region: bool = False) -> _Html:
     return _two_lines(v["name"], v["vendor_id"], " · ".join(d for d in details if d))
 
 
+def _venue_capacity(v: dict) -> str:
+    """The real number of guests a venue can host ("" for the other categories)."""
+    is_venue = (v.get("vendor_id") or "").startswith("VEN-")
+    return f"עד {v['max_guests']} אורחים" if is_venue and v.get("max_guests") else ""
+
+
 def _includes_cell(v: dict) -> _Html:
     """The package, and under it the extras that the package text does not already mention."""
     package = v.get("package_desc") or ""
+    if _venue_capacity(v):       # the data has one fixed text, "עד 300 אורחים", for all the venues (see the README)
+        package = re.sub(r"עד \d+ אורחים", _venue_capacity(v), package)
     extras = [x for x in (v.get("includes") or "").split(", ") if x and x not in package]
     if not package:
         return _two_lines(", ".join(extras))
@@ -414,33 +436,48 @@ def visitor_id(request: gr.Request | None) -> str:
     return (request.session_hash if request else None) or uuid.uuid4().hex
 
 
-def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
-            region, guests, style, kosher, min_rating, request: gr.Request = None):
-    """Generator: shows a loading message first, then the agent's answer and results."""
-    user_text = (user_text or "").strip()
-    no = gr.update()
-    if not user_text:
-        yield (no,) * 11
-        return
+def start_question(text, running, pending):
+    """Runs before every question. Returns (the question or "", the text box, running).
+    A question that cannot be sent now is refused with a message, and stays in the text box."""
+    text = (text or "").strip()
+    if not text:
+        return "", gr.update(), running
+    if running:
+        gr.Warning("הסוכן עדיין עונה על השאלה הקודמת. חכו לתשובה, או לחצו 'שיחה חדשה'.")
+        return "", gr.update(), running
     if pending:
         gr.Warning("יש רישום שממתין לאישור. לחצו 'אשר' או 'דחה' לפני שאלה חדשה.")
+        return "", gr.update(), running
+    return text, "", True
+
+
+def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
+            region, guests, style, kosher, min_rating, request: gr.Request = None):
+    """Generator: shows a loading message first, then the agent's answer and results.
+    It never touches the text box, so what the visitor types while waiting is kept."""
+    no = gr.update()
+    if not user_text:            # start_question refused it
         yield (no,) * 11
         return
 
     chat = list(chat or []) + [{"role": "user", "content": user_text},
                                {"role": "assistant", "content": "⏳ הסוכן עובד: בודק תקציב, ספקים וחישובים..."}]
-    yield (chat, "", "⏳ הסוכן עובד...", no, no, no, no, no, no, no, no)
+    yield (chat, "⏳ הסוכן עובד...", no, no, no, no, no, no, no, no, True)
 
     weights = (float(w_price), round(1 - float(w_price), 2))
-    with tools.visitor_data(visitor_id(request)):
-        res = agent.run_agent(user_text, history or [], model_key, weights,
-                              prefs=prefs_of(region, guests, style, kosher, min_rating))
+    try:
+        with tools.visitor_data(visitor_id(request)):
+            res = agent.run_agent(user_text, history or [], model_key, weights,
+                                  prefs=prefs_of(region, guests, style, kosher, min_rating))
+    except Exception:            # a safety net: without it the chat would stay on "working" forever
+        logger.exception("run_agent failed")
+        res = agent.AgentResult(error="משהו השתבש והתשובה לא הושלמה. נסו לשאול שוב, אפשר בניסוח אחר.")
 
     if res.error:
         chat[-1] = {"role": "assistant", "content": f"⚠️ {res.error}"}
         # keep the previous history so the user can simply retry
-        yield (chat, "", f"⚠️ {res.error}", history, pending, last_rank, no, no, no,
-               render_steps(res.steps, res.requests, model_key, res.recovered), gr.update(visible=False))
+        yield (chat, f"⚠️ {res.error}", history, pending, last_rank, no, no, no,
+               render_steps(res.steps, res.requests, model_key, res.recovered), gr.update(visible=False), False)
         return
 
     chat[-1] = {"role": "assistant", "content": without_foreign_letters(res.answer)}
@@ -462,8 +499,8 @@ def respond(user_text, chat, history, model_key, w_price, pending, last_rank,
     status = tool_error_notes(res.steps)
     # the approval box appears only when the agent asked for a write action
     approval = gr.update(visible=bool(res.pending_action))
-    yield (chat, "", status, res.history, res.pending_action, last_rank, rank_html, chart, impact_html,
-           render_steps(res.steps, res.requests, model_key, res.recovered), approval)
+    yield (chat, status, res.history, res.pending_action, last_rank, rank_html, chart, impact_html,
+           render_steps(res.steps, res.requests, model_key, res.recovered), approval, False)
 
 
 def decide(approved: bool, chat, history, pending, request: gr.Request = None):
@@ -513,7 +550,7 @@ def rerank(w_price, last_rank, region, guests, style, kosher, min_rating, reques
 def new_chat():
     hidden = gr.update(value=None, visible=False)
     return ([], [], None, None, "", "", gr.update(value="", visible=False), hidden,
-            gr.update(value="", visible=False), "עדיין לא הופעלו כלים.", gr.update(visible=False))
+            gr.update(value="", visible=False), "עדיין לא הופעלו כלים.", gr.update(visible=False), "", False)
 
 
 CHAT_HEIGHT = 350
@@ -533,6 +570,8 @@ def build_ui() -> gr.Blocks:
     with gr.Blocks(title="WedBudget AI") as demo:
         history = gr.State([])       # model-format messages
         pending = gr.State(None)     # write action waiting for approval
+        question = gr.State("")      # the question that was sent
+        running = gr.State(False)    # the agent is answering now
         last_rank = gr.State(None)   # filters of the last ranking (for the weights slider)
 
         with gr.Sidebar(position="right", label="הגדרות", width=255):
@@ -602,9 +641,9 @@ def build_ui() -> gr.Blocks:
             steps_md = gr.Markdown("עדיין לא הופעלו כלים.", elem_classes="steps")
 
         # --- wiring
-        outputs = [chatbot, msg, status, history, pending, last_rank, rank_html, budget_plot, impact_html,
-                   steps_md, approval_box]
-        inputs = [msg, chatbot, history, model_dd, w_slider, pending, last_rank, *prefs_in]
+        outputs = [chatbot, status, history, pending, last_rank, rank_html, budget_plot, impact_html,
+                   steps_md, approval_box, running]
+        inputs = [question, chatbot, history, model_dd, w_slider, pending, last_rank, *prefs_in]
 
         def show_approval_text(p):
             if not p:
@@ -617,12 +656,14 @@ def build_ui() -> gr.Blocks:
                     f"- **קטגוריה:** {_he_cat(a['category'])}\n- **סכום:** {_ils(float(a['final_price']))}\n\n"
                     "שום דבר לא נכתב עד שתלחצו **אשר**.")
 
-        for trigger in (msg.submit, send.click):
-            trigger(respond, inputs, outputs, show_progress="minimal").then(
-                show_approval_text, pending, approval_md)
-        for b, q in zip(example_btns, EXAMPLES):
-            b.click(lambda q=q: q, None, msg).then(
-                respond, inputs, outputs, show_progress="minimal").then(show_approval_text, pending, approval_md)
+        sent = [question, msg, running]
+        starts = [gr.on([msg.submit, send.click], start_question, [msg, running, pending], sent, show_progress="hidden")]
+        for b, q in zip(example_btns, EXAMPLES):         # an example leaves what is typed in the text box
+            starts.append(b.click(lambda running, pending, q=q: start_question(q, running, pending)[::2],
+                                  [running, pending], [question, running], show_progress="hidden"))
+        answers = [s.then(respond, inputs, outputs, show_progress="minimal") for s in starts]
+        for a in answers:
+            a.then(show_approval_text, pending, approval_md)
 
         decide_out = [chatbot, history, pending, approval_box, status, budget_plot]
         approve_btn.click(approve, [chatbot, history, pending], decide_out)
@@ -631,18 +672,18 @@ def build_ui() -> gr.Blocks:
         for comp in (w_slider, *prefs_in):
             comp.change(rerank, [w_slider, last_rank, *prefs_in], [rank_html, w_label])
         clear_out = [chatbot, history, pending, last_rank, msg, status, rank_html,
-                     budget_plot, impact_html, steps_md, approval_box]
+                     budget_plot, impact_html, steps_md, approval_box, question, running]
         expand_btn.click(toggle_chat, expanded, [expanded, chatbot, expand_btn], show_progress="hidden")
         for b in (new_btn, side_new_btn):
-            b.click(new_chat, None, clear_out)
+            b.click(new_chat, None, clear_out, cancels=answers)     # an answer in progress must not come back
         # the chat's own 🗑 button must also clear what the model remembers, not only the screen
-        chatbot.clear(new_chat, None, clear_out)
+        chatbot.clear(new_chat, None, clear_out, cancels=answers)
     return demo
 
 
 demo = build_ui()
 
 if __name__ == "__main__":
-    demo.queue(default_concurrency_limit=4).launch(css=CSS, theme=THEME, show_error=False,
+    demo.queue(default_concurrency_limit=4).launch(css=CSS, theme=THEME, head=LIGHT_ONLY_HEAD, show_error=False,
         # temporary public link (gradio.live) only when asked: WEDBUDGET_SHARE=1 python app.py
         share=os.getenv("WEDBUDGET_SHARE") == "1")

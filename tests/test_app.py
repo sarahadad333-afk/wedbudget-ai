@@ -1,4 +1,6 @@
 """בדיקות לתצוגה: טבלת הדירוג והודעות על שגיאות בכלים."""
+from pathlib import Path
+
 import app
 import tools
 
@@ -73,3 +75,57 @@ def test_chat_window_expands_and_shrinks_back():
     assert expanded is True and chat["height"] == "auto" and button["value"] == app.SHRINK_LABEL
     expanded, chat, button = app.toggle_chat(expanded)
     assert expanded is False and chat["height"] == app.CHAT_HEIGHT and button["value"] == app.EXPAND_LABEL
+
+
+def test_venue_tables_show_the_real_capacity():
+    ranked = tools.rank_vendors("venue", "south")
+    html = app.render_rank_table(ranked)
+    assert all(v["max_guests"] != 300 for v in ranked["top"])
+    assert all(f"עד {v['max_guests']} אורחים" in html for v in ranked["top"]) and "עד 300 אורחים" not in html
+    assert ranked["top"][0]["package_desc"] == "אולם וגן, עד 300 אורחים"      # what the model reads did not change
+
+    combined = tools.rank_vendors("venue", "center", guests=250, combine_with=["catering", "dj"])
+    venue = combined["combinations"][0]["vendors"][0]
+    assert f"עד {venue['max_guests']} אורחים" in app.render_rank_table(combined)
+    assert app._venue_capacity({"vendor_id": "DJ-001", "max_guests": 400}) == ""
+
+
+def test_question_is_sent_only_when_the_agent_is_free():
+    assert app.start_question("  שאלה ", False, None) == ("שאלה", "", True)
+    for text, running, pending in (("שאלה", True, None), ("שאלה", False, {"tool": "x"}), ("  ", False, None)):
+        question, box, still_running = app.start_question(text, running, pending)
+        assert question == "" and "value" not in box and still_running is running       # the typed text stays
+
+
+def _respond(question="שאלה"):
+    return list(app.respond(question, [], [], app.DEFAULT_MODEL, 0.5, None, None, "", None, "", "", 0))
+
+
+def test_refused_question_changes_nothing():
+    assert _respond("") == [(app.gr.update(),) * 11]
+
+
+def test_unexpected_error_is_shown_and_the_chat_is_free_again(monkeypatch):
+    def crash(*args, **kwargs):
+        raise TypeError("unhashable type: 'list'")
+
+    monkeypatch.setattr(app.agent, "run_agent", crash)
+    first, last = _respond()
+    assert first[-1] is True and last[-1] is False                # running, and then not
+    assert last[0][-1]["content"].startswith("⚠️ משהו השתבש") and "unhashable" not in str(last)
+
+
+def test_new_chat_cancels_an_answer_in_progress():
+    fns = app.demo.fns.values()
+    answers = {f._id for f in fns if f.name == "respond"}
+    clears = [f.targets for f in fns if f.name == "new_chat"]
+    cancels = [f.targets for f in fns if f.cancels and answers <= set(f.cancels)]
+    assert len(answers) == 1 + len(app.EXAMPLES)
+    assert len(clears) == 3 and cancels == clears                 # two buttons and the chat's own 🗑
+    assert app.new_chat()[-1] is False
+
+
+def test_page_is_always_light():
+    assert 'classList.remove("dark")' in app.LIGHT_ONLY_HEAD and "MutationObserver" in app.LIGHT_ONLY_HEAD
+    source = Path(app.__file__).read_text(encoding="utf-8")
+    assert "head=LIGHT_ONLY_HEAD" in source.split("__main__")[1]
