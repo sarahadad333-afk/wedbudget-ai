@@ -65,6 +65,29 @@ def test_agent_reads_the_budget_of_the_visitor_who_asks(monkeypatch):
     assert tools.data_dir() == tools.DATA_DIR    # nothing is left switched on after the request
 
 
+COMBINATION = {"category": "venue", "region": "center", "guests": 250, "combine_with": ["catering", "dj"]}
+
+
+def _rerank(session_hash, last_rank, guests=None):
+    return app.rerank(0.5, last_rank, "", guests, "", "", 0, _visitor(session_hash))[0]["value"]
+
+
+def test_slider_uses_the_budget_of_the_visitor_who_moved_it():
+    # nothing is given as total_budget, so it is what is left: venue 0 (over budget) + catering 55,000 + DJ 8,000
+    app.approve([], [], DJ_002, _visitor("sarah"))              # 7,200 of the DJ budget
+    sarah, talia = _rerank("sarah", COMBINATION), _rerank("talia", COMBINATION)
+    assert "55,800" in sarah and "DJ-002" not in sarah          # signed, so it is not offered again
+    assert "63,000" in talia and "DJ-002" in talia
+
+
+def test_slider_explains_when_the_ranking_is_not_possible():
+    assert "מספר אורחים" in _rerank("sarah", {"category": "catering"})
+    assert "DJ" not in _rerank("sarah", {"category": "catering"}, guests=250)
+    app.approve([], [], {**DJ_002, "args": {**DJ_002["args"], "final_price": 8000}}, _visitor("sarah"))
+    assert "לא נשאר תקציב" in _rerank("sarah", {"category": "venue", "combine_with": ["dj"]})
+    assert "שאלו את הסוכן" in _rerank("sarah", {"category": "unknown"})
+
+
 def test_request_without_a_session_does_not_share_a_budget():
     app.approve([], [], DJ_002, _visitor(None))
     assert app.visitor_id(_visitor(None)) != app.visitor_id(_visitor(None))
