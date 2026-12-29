@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
 
 import tools  # noqa: E402
 from agent import AgentResult  # noqa: E402
-from cases import CASES, is_correct  # noqa: E402
+from cases import CASES, is_correct, mentions_top  # noqa: E402
 
 BY_ID = {c.id: c for c in CASES}
 
@@ -75,3 +75,22 @@ def test_extra_real_vendor_fails():
     assert is_correct(BY_ID["R01"], AgentResult(answer=good, steps=steps))[0]
     bad = good + f" גם {fourth} אפשרי."
     assert not is_correct(BY_ID["R01"], AgentResult(answer=bad, steps=steps))[0]
+
+
+def test_dj_named_without_the_title():
+    r = tools.rank_vendors("dj", "center")
+    args = {"category": "dj", "region": "center"}
+    step = [{"tool": "rank_vendors", "args": args, "result": r}]
+    good = "המובילים: " + ", ".join(t["name"].replace("די ג'יי ", "") for t in r["top"])
+    label, check = mentions_top("dj", "center")
+    assert check(AgentResult(answer=good, steps=step))
+    assert not check(AgentResult(answer=good + ", נועם קפלן", steps=step))      # an extra one also counts without it
+    assert not check(AgentResult(answer=good.rsplit(",", 1)[0], steps=step))    # one of the three is missing
+
+
+def test_name_inside_a_longer_name_is_not_an_extra_vendor():
+    label, check = mentions_top("guest_favors", "jerusalem", guests=300)
+    good = ", ".join(t["name"] for t in tools.rank_vendors("guest_favors", "jerusalem", None, 300)["top"])
+    assert "סטודיו מתנות פז" in good
+    assert check(AgentResult(answer=good))
+    assert not check(AgentResult(answer=good + " וגם מתנות פז"))                # FAV-008, a real extra vendor

@@ -100,7 +100,8 @@ def mentions_top(category: str, region: str | None = None, max_price: float | No
         if "error" in r:
             return False
         a = res.answer or ""
-        if not all(t["vendor_id"] in a or t["name"] in a for t in r["top"]):
+        named = _named_vendors(a, category)
+        if not all(any(t["vendor_id"] in ids for ids in named) for t in r["top"]):
             return False
         allowed = {t["vendor_id"] for t in r["top"]}
         for s in _steps(res, "rank_vendors"):
@@ -119,21 +120,37 @@ def mentions_combinations(total_budget: float, category: str, combine_with: list
         a, text = res.answer or "", _answer(res)
         vendors = [v for c in r["combinations"] for v in c["vendors"]]
         ids = {v["vendor_id"] for v in vendors} | {s["signed_vendor"] for s in r["already_signed"]}
-        return (len(r["combinations"]) == 3 and all(v["vendor_id"] in a or v["name"] in a for v in vendors)
+        named = [m for c in r["categories"] for m in _named_vendors(a, c)]
+        return (len(r["combinations"]) == 3 and all(any(v["vendor_id"] in m for m in named) for v in vendors)
                 and all(re.search(rf"(?<!\d){c['total_cost']}(?!\d)", text) for c in r["combinations"])
                 and not any(_extra_vendors(a, c, ids) for c in r["categories"]))
     return f"mentions exactly the 3 combinations of {category}+{'+'.join(combine_with)} with their totals", check
 
 
+_DJ_PREFIX = re.compile(r"^די[ .]ג'יי ")
+
+
+def _named_vendors(answer: str, category: str) -> list[set[str]]:
+    """The vendors of this category that the answer names, by id or by name. One set of ids for each mention.
+
+    Two rules for names (the same for a vendor that should appear and for one that should not):
+      - a DJ may be named without the title: "עידו שמש" is "די ג'יי עידו שמש". Two DJs are called רון לוי, so a
+        mention without the title can mean either of them.
+      - the longest name wins: "סטודיו מתנות פז" is not also a mention of another vendor, "מתנות פז".
+    """
+    by_name: dict[str, set[str]] = {}
+    vendors = [v for v in tools.all_vendors() if v["category"] == category]
+    for v in vendors:
+        for name in {v["name"], _DJ_PREFIX.sub("", v["name"])}:
+            by_name.setdefault(name, set()).add(v["vendor_id"])
+    pattern = "|".join(re.escape(n) for n in sorted(by_name, key=len, reverse=True))
+    mentions = [by_name[m] for m in re.findall(pattern, answer)] if pattern else []
+    return mentions + [{v["vendor_id"]} for v in vendors if v["vendor_id"] in answer]
+
+
 def _extra_vendors(answer: str, category: str, allowed: set[str]) -> list[str]:
-    """Vendors of this category that are named in the answer (by id or full name) but are not allowed."""
-    extra = []
-    for v in tools.all_vendors():
-        if v["category"] != category or v["vendor_id"] in allowed:
-            continue
-        if v["vendor_id"] in answer or v["name"] in answer:
-            extra.append(v["vendor_id"])
-    return extra
+    """Vendors of this category that are named in the answer but are not allowed."""
+    return sorted({i for ids in _named_vendors(answer, category) if not ids & allowed for i in ids})
 
 
 def mentions_number(n: int | Callable[[], int]) -> tuple[str, Check]:
@@ -258,7 +275,7 @@ CASES: list[Case] = [
          "הצלמים המובילים בצפון לפי הדירוג.",
          [called("rank_vendors", category="photographer", region="north"), mentions_top("photographer", "north")]),
     Case("R03", "regular", "מה מצב התקציב שלנו?",
-         "יתרה כוללת של 94,400 ₪, ואזכור שהאולם בחריגה.",
+         "יתרה כוללת של 189,200 ₪, ואזכור שהאולם בחריגה.",
          [called("get_budget_status"), mentions_number(remaining()), mentions_any("אולם")]),
     Case("R04", "regular", "כמה יעלה קייטרינג ל-250 אורחים במרכז?",
          "3 ספקי הקייטרינג המובילים במרכז עם המחיר הכולל ל-250 אורחים.",
