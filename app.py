@@ -2,7 +2,7 @@
 WedBudget AI - ממשק Gradio בעברית.
 
 הרצה מקומית:  python app.py   (ואז לפתוח http://127.0.0.1:7860)
-ב-Hugging Face Spaces הקובץ הזה רץ אוטומטית (app_file: app.py ב-README).
+האתר החי רץ ב-Render עם אותה פקודה (ראו "פריסה ל-Render" ב-README).
 """
 from __future__ import annotations
 
@@ -485,15 +485,28 @@ def reject(chat, history, pending, request: gr.Request):
     return decide(False, chat, history, pending, request)
 
 
-def rerank(w_price, last_rank, region, guests, style, kosher, min_rating):
+def rerank_error(error: str) -> str:
+    """The new settings cannot be ranked: say why in Hebrew, instead of an empty table."""
+    if error.startswith("missing_guests"):
+        text = "המחיר בקטגוריה הזו הוא לפי אורח. כתבו מספר אורחים בחלונית \"מה חשוב לנו\", והדירוג יחזור."
+    elif error.startswith("Nothing is left in the budget plan"):
+        text = "לא נשאר תקציב בקטגוריות האלה. כתבו לסוכן בצ'אט מה התקציב הכולל שלכם לשילוב."
+    else:
+        text = "לא הצלחנו לעדכן את הדירוג. שאלו את הסוכן שוב בצ'אט."
+    return f"<div class='wb-note'>⚠️ {text}</div>"
+
+
+def rerank(w_price, last_rank, region, guests, style, kosher, min_rating, request: gr.Request = None):
     """Weights or preferences changed: recompute the last ranking instantly (no model call).
-    It reads only the vendors, which are the same for everyone, so it does not need the visitor's database."""
+    A combinations ranking also reads the budget that is left and the signed vendors, so it needs the visitor's data."""
     label = f"מחיר {float(w_price):.1f} · איכות {1 - float(w_price):.1f}"
     if not last_rank:
         return gr.update(), label
     args, _ = agent.apply_preferences(last_rank, prefs_of(region, guests, style, kosher, min_rating))
-    r = tools.rank_vendors(**args, w_price=float(w_price), w_quality=round(1 - float(w_price), 2))
-    return gr.update(value=render_rank_table(r), visible=True), label
+    with tools.visitor_data(visitor_id(request)):
+        r = tools.rank_vendors(**args, w_price=float(w_price), w_quality=round(1 - float(w_price), 2))
+    table = rerank_error(r["error"]) if "error" in r else render_rank_table(r)
+    return gr.update(value=table, visible=True), label
 
 
 def new_chat():

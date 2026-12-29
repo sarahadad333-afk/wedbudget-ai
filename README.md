@@ -1,14 +1,3 @@
----
-title: WedBudget AI
-emoji: 💍
-colorFrom: pink
-colorTo: blue
-sdk: gradio
-sdk_version: 6.33.0
-app_file: app.py
-pinned: false
----
-
 # 💍 WedBudget AI
 
 סוכן מבוסס מודל שפה שעוזר לזוג שמתחתן להחליט על הצעת מחיר מספק:
@@ -20,7 +9,9 @@ pinned: false
 **חברות הקבוצה:** Sarah Hadad, Talia Plotnitzky
 **הרעיון הקרוב בנספח א':** פרויקט 8, הערכת ספקים ("רעיון משלנו" באותו שלד, עם שכבת תקציב).
 
-> בשכבה החינמית של Hugging Face Spaces האפליקציה "נרדמת" אחרי זמן בלי שימוש, והטעינה הראשונה יכולה לקחת עשרות שניות.
+**האפליקציה החיה:** https://wedbudget-ai.onrender.com
+
+> האפליקציה רצה בשכבה החינמית של Render. אחרי כרבע שעה בלי שימוש היא "נרדמת", והטעינה הראשונה יכולה לקחת כדקה. זו לא תקלה.
 
 ## הכלים
 
@@ -104,7 +95,7 @@ python -m pytest -q
 | `GEMINI_MODEL` | לא | דריסה של שם המודל (ברירת מחדל `gemini-3.5-flash-lite`) |
 | `GROQ_MODEL` | לא | דריסה של שם המודל (ברירת מחדל `qwen/qwen3.8-27b`) |
 
-המפתחות נקראים רק ממשתני סביבה. מקומית מקובץ `.env` (שנמצא ב-`.gitignore`), וב-Hugging Face Spaces מ-**Settings → Variables and secrets**.
+המפתחות נקראים רק ממשתני סביבה. מקומית מקובץ `.env` (שנמצא ב-`.gitignore`), וב-Render ממסך **Environment** של השירות.
 
 ## המודלים
 
@@ -157,20 +148,25 @@ python evaluation/run_eval.py --models gemini  # מודל אחד
 - כל התשובות: `evaluation/results/final_f3e8541/`. הרצות קודמות, על 33 שאלות וגרסה ישנה יותר: Gemini 32/33, Qwen 29/33.
 - התחלנו עם `gemini-3.8-flash`, אבל המכסה החינמית שלו (20 בקשות ביום) לא מספיקה להרצה, ולכן אין לו תוצאה.
 
-## פריסה ל-Hugging Face Spaces
+## פריסה ל-Render
 
-1. יוצרים Space חדש מסוג Gradio.
-2. מעלים את הקבצים (או מחברים את הריפו). ה-YAML בראש הקובץ הזה מגדיר ל-Spaces את `app.py`.
-3. ב-Settings → Variables and secrets מוסיפים `GEMINI_API_KEY` ו-`GROQ_API_KEY` כ-Secrets.
+האפליקציה רצה כ-Web Service חינמי ב-Render, שמחובר לריפו הזה:
 
-שימו לב: ב-Spaces הדיסק לא נשמר בין הפעלות, אז בסיס הנתונים נבנה מחדש מקבצי ה-CSV בכל הפעלה,
-והוצאות שנרשמו מהאפליקציה מתאפסות. לדמו זה מספיק.
+1. ב-Render: New → Web Service → מחברים את הריפו, branch `main`, מסלול **Free**.
+2. Build Command: `pip install -r requirements.txt`. Start Command: `python app.py`.
+3. ב-Environment מוסיפים את המפתחות `GEMINI_API_KEY` ו-`GROQ_API_KEY`, וגם `GRADIO_SERVER_NAME=0.0.0.0`,
+   `GRADIO_SERVER_PORT=10000` ו-`PYTHON_VERSION=3.12.8`.
+4. כל מיזוג ל-`main` מעדכן את האפליקציה אוטומטית.
+
+שימו לב: בשכבה החינמית הדיסק לא נשמר בין הפעלות. בסיס הנתונים נבנה מחדש מקבצי ה-CSV, והוצאות שאושרו מתאפסות.
 
 ## דף הנחיתה (GitHub Pages)
 
-הדף נמצא ב-`docs/index.html` (דף סטטי: הסוכן עצמו רץ ב-Spaces). להפעלה: בריפו, Settings → Pages →
-Source: Deploy from a branch → Branch: `main`, Folder: `/docs` → Save. מה שצריך להשלים (קישור ל-Space, סרטון,
-תוצאות ההערכה, צילומי מסך) מסומן בקובץ ב-`TODO`.
+הדף: https://sarahadad333-afk.github.io/wedbudget-ai/ . זה דף סטטי מהתיקייה `docs/`, והסוכן עצמו רץ ב-Render.
+הוא בנוי על Academic Project Page Template (הקרדיט והרישיון בתחתית הדף).
+
+- **הפעלה:** בריפו, Settings → Pages → Source: Deploy from a branch → Branch: `main`, Folder: `/docs` → Save.
+- **עדכון:** הסרטון, הדוח, תוצאות ההשוואה והצילומים מוגדרים בחלק `PAGE` שבראש `docs/index.html`.
 
 ## מבנה הריפו
 
@@ -183,7 +179,7 @@ config.py         הגדרות המודלים
 prompts.py        system prompt
 data/generate.py  יצירת נתוני הזרע (seed קבוע) ובניית בסיס הנתונים
 docs/index.html   דף הנחיתה ל-GitHub Pages
-tests/            בדיקות לכלים, ללולאה ולסט ההערכה
+tests/            בדיקות לכלים, לבסיס הנתונים, ללולאה, לממשק, לתקציב הנפרד ולסט ההערכה
 evaluation/       סט ההערכה, סקריפט ההרצה ותוצאות
 CLAUDE.md         הנחיות לכלי ה-AI
 ```
