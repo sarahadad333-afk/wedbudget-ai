@@ -23,13 +23,13 @@ const PAGE = {
 
   // תוצאות ההשוואה: correct = תשובות נכונות, total = מספר השאלות. האחוז ורווח וילסון מחושבים לבד.
   results: [
-    { model: `Gemini 3.5 Flash-Lite`, provider: `Google AI Studio`, correct: 40, total: 41 },
+    { model: `Gemini 3.5 Flash-Lite`, provider: `Google AI Studio`, correct: 39, total: 41 },
     { model: `Qwen 3.8 27B`,          provider: `Groq`,             correct: 39, total: 41 },
   ],
 
   // המודל שנבחר, ולמה
   chosenModel: `Gemini 3.5 Flash-Lite`,
-  chosenWhy: `שני המודלים הצליחו כמעט באותה מידה, ולכן בחרנו לפי קריטריונים אחרים: Gemini בגרסה יציבה ולא בגרסת Preview, והמכסה החינמית שלו הספיקה לכל ההרצה ביום אחד.`,
+  chosenWhy: `שני המודלים קיבלו אותה תוצאה, ולכן בחרנו לפי קריטריונים אחרים: Gemini בגרסה יציבה ולא בגרסת Preview, והמכסה החינמית שלו הספיקה לכל ההרצה ביום אחד.`,
 
   // מה למדנו מהעבודה עם AI. show: true = מופיע בדף, show: false = מוסתר
   insights: [
@@ -291,7 +291,7 @@ const PAGE = {
   });
   const overlap = Math.max(...rows.map((r) => r.lo)) <= Math.min(...rows.map((r) => r.hi));
   $("overlap").textContent = overlap
-    ? "רווחי הסמך של המודלים חופפים, ולכן ההבדל ביניהם יכול להיות מקרי."
+    ? "רווחי הסמך של המודלים חופפים, ולכן אי אפשר לקבוע לפי הבדיקה הזו מי מהם טוב יותר."
     : "רווחי הסמך של המודלים לא חופפים, ולכן סביר שההבדל ביניהם אמיתי.";
   $("chosen-model").textContent = PAGE.chosenModel;
   $("chosen-why").textContent = PAGE.chosenWhy;
