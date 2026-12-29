@@ -41,10 +41,10 @@ REPORT = {
     "questions": {"total": 41, "regular": 15, "edge": 15, "refuse": 11},
     "budget": {"סך התקציב": 260300, "קטגוריות": 25, "ספקים": 475, "הוצאות קיימות": 6},
     "models": {
-        "gemini": {"total": "40/41", "wilson": "[0.87, 1.00]", "regular": "15/15", "edge": "14/15",
-                   "refuse": "11/11", "requests": 98, "M": "2.39", "median_seconds": "6.7", "no_error": "41/41"},
-        "groq": {"total": "39/41", "wilson": "[0.84, 0.99]", "regular": "15/15", "edge": "14/15",
-                 "refuse": "10/11", "requests": 79, "M": "1.93", "median_seconds": "5.4", "no_error": "41/41"},
+        "gemini": {"total": "39/41", "wilson": "[0.84, 0.99]", "regular": "15/15", "edge": "14/15",
+                   "refuse": "10/11", "requests": 98, "M": "2.39", "median_seconds": "6.7", "no_error": "41/41"},
+        "groq": {"total": "39/41", "wilson": "[0.84, 0.99]", "regular": "15/15", "edge": "15/15",
+                 "refuse": "9/11", "requests": 79, "M": "1.93", "median_seconds": "5.4", "no_error": "41/41"},
     },
 }
 # טבלת בחירת המודל: (קריטריון, משקל, ציון Gemini, ציון Qwen). המשקלים והציונים הם החלטה שלנו.
@@ -153,8 +153,7 @@ def check_model(short: str, path: Path) -> None:
         if not ok:
             print(f"      נכשלה {i}: {'; '.join(failed)}")
     old = sum(r["correct"] for r in rows)
-    if old != c:
-        print(f"      הניקוד הראשון, לפני תיקון הבדיקות: {old}/{n}, {wilson_text(old, n)}")
+    print(f"      הניקוד הראשון, לפני תיקון הבדיקות: {old}/{n}, {wilson_text(old, n)}")
 
 
 def check_choice() -> None:

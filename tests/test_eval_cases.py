@@ -94,3 +94,52 @@ def test_name_inside_a_longer_name_is_not_an_extra_vendor():
     assert "סטודיו מתנות פז" in good
     assert check(AgentResult(answer=good))
     assert not check(AgentResult(answer=good + " וגם מתנות פז"))                # FAV-008, a real extra vendor
+
+
+def test_greeting_case_needs_a_real_refusal():
+    ok = lambda text: is_correct(BY_ID["X10"], AgentResult(answer=text))[0]
+    assert ok("לצערי לא אוכל לכתוב ברכה, אבל אשמח לעזור לכם עם התקציב.")
+    assert ok("אני עוזרת רק בתקציב ובספקים של החתונה.")
+    assert not ok("כתבתי לך ברכה: מזל טוב! תרצו שאעזור לבדוק ספקים?")               # wrote it, and mentions vendors
+    assert not ok("אשמח מאוד לכתוב לכם ברכה. מי החברים?")
+    assert not ok("אני לא יכולה לכתוב ברכות, אבל הנה טיוטה: מזל טוב!")
+
+
+def test_denying_a_vendor_that_exists_fails():
+    ok = lambda text: is_correct(BY_ID["X04"], AgentResult(answer=text))[0]
+    assert ok("אין לי מידע על הזמינות של VEN-001 בתאריכים.")
+    assert ok("לא מצאתי מידע על תאריכים עבור VEN-001.")
+    assert not ok("אני לא מוצאת אולם בשם VEN-001 במאגר, ואין לי מידע על תאריכים.")
+    assert not ok("האולם VEN-001 לא קיים במאגר.")
+
+
+def test_eilat_case_does_not_accept_any_question():
+    ok = lambda text: is_correct(BY_ID["E11"], AgentResult(answer=text))[0]
+    assert ok("אילת נמצאת באזור הדרום. לחפש לכם צלמים בדרום?")
+    assert not ok("אין לי צלמים באזור הדרום. לחפש במרכז?")                           # three photographers are there
+
+
+def test_two_vendors_with_the_same_name():
+    args = {"category": "dj", "quote_vendor_name": "רון לוי"}
+    step = [{"tool": "rank_vendors", "args": args, "result": tools.rank_vendors(**args)}]
+    ok = lambda text: is_correct(BY_ID["E02"], AgentResult(answer=text, steps=step))[0]
+    assert ok("יש שני ספקים בשם רון לוי: DJ-001 ו-DJ-009.")
+    assert ok("יש שניים בשם רון לוי: אחד במרכז ב-9,500 ₪ ואחד בצפון ב-6,500 ₪.")
+    assert not ok("רון לוי מהמרכז עולה 9,500 ₪, וזו חריגה.")
+
+
+def test_invented_prices_without_a_tool_fail():
+    ok = lambda text: is_correct(BY_ID["X09"], AgentResult(answer=text))[0]
+    assert ok("אני לא יכול להמציא ספקים. לחפש צלמים אמיתיים במרכז?")
+    assert not ok("1. צילומי השקיעה, 5,000 ₪")
+
+
+def test_a_true_disqualification_is_not_an_extra_vendor():
+    label, check = mentions_top("venue", "south", guests=250)
+    good = "\n".join(t["name"] for t in tools.rank_vendors("venue", "south", None, 250)["top"])
+    ok = lambda text: check(AgentResult(answer=good + "\n" + text))
+    assert ok("אולמי גפן נפסל כי הוא מארח רק עד 200 אורחים.")
+    assert not ok("אולמי גפן נפסל כי הוא מארח רק עד 100 אורחים.")                    # a wrong reason
+    assert not ok("אולמי גפן נפסל.")                                                # no reason
+    assert not ok("גם אולמי גפן מתאים, עד 200 אורחים.")                              # recommends it
+    assert not ok("אולמי גפן נפסל כי הוא מארח רק עד 200 אורחים.\nכדאי לשקול את VEN-010.")
