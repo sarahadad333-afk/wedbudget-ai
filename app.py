@@ -110,8 +110,9 @@ body, gradio-app { background: var(--wb-ivory) !important; }
   color: var(--wb-rose-dark) !important; }
 
 /* chat */
-.wb-chat { border-radius: 15px !important; border: 1px solid #f3dde3 !important; background: #fff !important;
+.wb-chat { min-height: 350px; border-radius: 15px !important; border: 1px solid #f3dde3 !important; background: #fff !important;
   box-shadow: 0 4px 11px rgba(181,84,111,0.08); }
+.gradio-container button.wb-expand { flex-grow: 0; width: fit-content; align-self: flex-start; }
 .wb-chat .message, .wb-chat .message * { font-size: 15px !important; line-height: 1.65; }
 .wb-examples button { background: #fff !important; border: 1px solid var(--wb-gold-soft) !important;
   color: var(--wb-rose-dark) !important; white-space: normal !important; font-size: 13px !important;
@@ -515,6 +516,17 @@ def new_chat():
             gr.update(value="", visible=False), "עדיין לא הופעלו כלים.", gr.update(visible=False))
 
 
+CHAT_HEIGHT = 350
+EXPAND_LABEL, SHRINK_LABEL = "🔍 הגדלת השיחה", "🔍 הקטנת השיחה"
+
+
+def toggle_chat(expanded: bool):
+    """Switch between the short chat window (it scrolls) and one as tall as the whole conversation."""
+    expanded = not expanded
+    return (expanded, gr.update(height="auto" if expanded else CHAT_HEIGHT),
+            gr.update(value=SHRINK_LABEL if expanded else EXPAND_LABEL))
+
+
 # ------------------------------------------------------------------ layout
 
 def build_ui() -> gr.Blocks:
@@ -559,7 +571,9 @@ def build_ui() -> gr.Blocks:
                         "\"סגרנו עם DJ דני ב-5,200 ₪\".", elem_classes="wb-note")
         prefs_in = [region_dd, guests_nb, style_dd, kosher_dd, rating_sl]
 
-        chatbot = gr.Chatbot(label="שיחה", rtl=True, height=350, layout="bubble", elem_classes="wb-chat",
+        expanded = gr.State(False)   # is the chat window as tall as the whole conversation
+        expand_btn = gr.Button(EXPAND_LABEL, variant="secondary", size="sm", elem_classes="wb-expand")
+        chatbot = gr.Chatbot(label="שיחה", rtl=True, height=CHAT_HEIGHT, layout="bubble", elem_classes="wb-chat",
                              feedback_options=None, reasoning_tags=[("<think>", "</think>")],
                              placeholder="שאלו על הצעת מחיר, על ספקים או על התקציב. אפשר להתחיל מכפתור למטה.")
         with gr.Row():
@@ -618,6 +632,7 @@ def build_ui() -> gr.Blocks:
             comp.change(rerank, [w_slider, last_rank, *prefs_in], [rank_html, w_label])
         clear_out = [chatbot, history, pending, last_rank, msg, status, rank_html,
                      budget_plot, impact_html, steps_md, approval_box]
+        expand_btn.click(toggle_chat, expanded, [expanded, chatbot, expand_btn], show_progress="hidden")
         for b in (new_btn, side_new_btn):
             b.click(new_chat, None, clear_out)
         # the chat's own 🗑 button must also clear what the model remembers, not only the screen
